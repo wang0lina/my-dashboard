@@ -365,6 +365,7 @@
   }
   .header-graphic-menu h3 { font-size: 13px; margin: 0 0 8px; }
   .header-graphic-actions { display: flex; gap: 6px; }
+  .header-graphic-mode-options { display: none; }
   .header-graphic-actions button {
     flex: 1; min-height: 38px; padding: 5px 8px; border: 1px solid var(--accent-border);
     border-radius: 7px; background: var(--accent-bg-soft); color: var(--accent-dark);
@@ -1531,6 +1532,41 @@
     .topbar { height: 75px; flex: 0 0 75px; justify-content: flex-start; gap: 12px; }
     .topbar .right-block { gap: 10px; }
     .topbar .search-wrap { flex: 0 1 250px; max-width: 250px; }
+    /* 검색창 오른쪽의 빈 공간만 이미지 이동 경로로 사용한다. */
+    .topbar .header-graphic-widget {
+      --header-graphic-size: 64px;
+      display: block; flex: 1 1 var(--header-graphic-size);
+      min-width: var(--header-graphic-size); height: var(--header-graphic-size);
+      align-self: center;
+    }
+    .topbar .header-graphic-tile {
+      inset: 0 0 auto auto;
+      width: var(--header-graphic-size); height: var(--header-graphic-size);
+    }
+    .topbar .header-graphic-placeholder { font-size: 8.5px; }
+    .topbar .header-graphic-placeholder strong { font-size: 19px; }
+    .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image {
+      animation: desktopHeaderGraphicTravel 5s ease-in-out infinite alternate;
+    }
+    @keyframes desktopHeaderGraphicTravel {
+      from { right: 0; }
+      to { right: calc(100% - var(--header-graphic-size)); }
+    }
+    .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile:is(:hover, :focus-visible),
+    .header-graphic-widget.menu-open .header-graphic-tile { animation-play-state: paused; }
+    .topbar .header-graphic-menu {
+      position: fixed; right: auto;
+      top: var(--header-graphic-menu-top, 79px);
+      left: var(--header-graphic-menu-left, 12px);
+    }
+    .header-graphic-mode-options { display: flex; gap: 6px; margin-bottom: 9px; }
+    .header-graphic-mode-options button[aria-pressed="true"] {
+      background: var(--accent-bg); color: var(--accent-dark);
+      border-color: var(--accent); font-weight: 700;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image { animation: none; }
+    }
     .bell-popover, .pending-panel, .search-popover {
       position: fixed;
       top: var(--toolbar-popup-top, 79px);
@@ -1685,6 +1721,10 @@
       </button>
       <div class="header-graphic-menu" id="headerGraphicMenu" hidden>
         <h3>상단 이미지</h3>
+        <div class="header-graphic-actions header-graphic-mode-options" role="group" aria-label="PC 이미지 표시 방식">
+          <button type="button" id="headerGraphicFixed" aria-pressed="true">고정하기</button>
+          <button type="button" id="headerGraphicMoving" aria-pressed="false">움직이기</button>
+        </div>
         <div class="header-graphic-actions">
           <button type="button" id="headerGraphicChoose">사진 / GIF 선택</button>
           <button type="button" id="headerGraphicRemove" disabled>삭제</button>
@@ -3224,7 +3264,7 @@ function scheduleSave() {
   }
 }
 
-// ---------------- 모바일 상단 사진/GIF (업무 데이터와 별도, 같은 계정으로 동기화) ----------------
+// ---------------- 상단 사진/GIF (업무 데이터와 별도, 같은 계정으로 동기화) ----------------
 const HEADER_GRAPHIC_LIMIT = 5 * 1024 * 1024;
 const HEADER_GRAPHIC_CHUNK_SIZE = 512 * 1024;
 const HEADER_GRAPHIC_MAX_PARTS = Math.ceil(HEADER_GRAPHIC_LIMIT / HEADER_GRAPHIC_CHUNK_SIZE);
@@ -3234,6 +3274,8 @@ const headerGraphicTile = document.getElementById('headerGraphicTile');
 const headerGraphicPlaceholder = document.getElementById('headerGraphicPlaceholder');
 const headerGraphicPreview = document.getElementById('headerGraphicPreview');
 const headerGraphicMenu = document.getElementById('headerGraphicMenu');
+const headerGraphicFixed = document.getElementById('headerGraphicFixed');
+const headerGraphicMoving = document.getElementById('headerGraphicMoving');
 const headerGraphicChoose = document.getElementById('headerGraphicChoose');
 const headerGraphicRemove = document.getElementById('headerGraphicRemove');
 const headerGraphicStatus = document.getElementById('headerGraphicStatus');
@@ -3254,8 +3296,32 @@ function setHeaderGraphicBusy(busy) {
   headerGraphicRemove.disabled = busy || !headerGraphicUrl;
   headerGraphicTile.setAttribute('aria-busy', String(busy));
 }
+// PC 표시 방식은 계정별로 이 브라우저에 저장하고 이미지는 기존 계정 동기화를 그대로 사용한다.
+function headerGraphicModeStorageKey(user) {
+  return userScopedKey('dashboardHeaderGraphicMode:', user);
+}
+function setHeaderGraphicMode(mode, persist = false) {
+  const value = mode === 'moving' ? 'moving' : 'fixed';
+  headerGraphicWidget.dataset.desktopMode = value;
+  headerGraphicFixed.setAttribute('aria-pressed', String(value === 'fixed'));
+  headerGraphicMoving.setAttribute('aria-pressed', String(value === 'moving'));
+  if (persist && currentUser) {
+    try { localStorage.setItem(headerGraphicModeStorageKey(currentUser), value); }
+    catch (error) { console.warn('Header graphic mode storage:', error); }
+  }
+  positionHeaderGraphicMenu();
+}
+function positionHeaderGraphicMenu() {
+  if (headerGraphicMenu.hidden || !window.matchMedia('(min-width: 769px)').matches) return;
+  const tile = headerGraphicTile.getBoundingClientRect();
+  const header = headerGraphicWidget.closest('.topbar').getBoundingClientRect();
+  const left = Math.max(12, Math.min(tile.right - headerGraphicMenu.offsetWidth, window.innerWidth - headerGraphicMenu.offsetWidth - 12));
+  headerGraphicMenu.style.setProperty('--header-graphic-menu-left', `${left}px`);
+  headerGraphicMenu.style.setProperty('--header-graphic-menu-top', `${Math.max(tile.bottom + 7, header.bottom + 4)}px`);
+}
 function closeHeaderGraphicMenu() {
   headerGraphicMenu.hidden = true;
+  headerGraphicWidget.classList.remove('menu-open');
   headerGraphicTile.setAttribute('aria-expanded', 'false');
 }
 function showHeaderGraphic(blob = null, revision = '') {
@@ -3279,6 +3345,7 @@ function resetHeaderGraphic() {
   headerGraphicFile.value = '';
   setHeaderGraphicBusy(false);
   showHeaderGraphic();
+  setHeaderGraphicMode('fixed');
   setHeaderGraphicStatus();
 }
 function headerGraphicCacheKey(user) {
@@ -3310,6 +3377,8 @@ function headerGraphicCache(user, operation, record) {
 }
 function loadHeaderGraphicForUser(user) {
   resetHeaderGraphic();
+  try { setHeaderGraphicMode(localStorage.getItem(headerGraphicModeStorageKey(user))); }
+  catch (error) { console.warn('Header graphic mode storage:', error); }
   const generation = headerGraphicGeneration;
   const readSerial = headerGraphicReadSerial;
   headerGraphicCache(user, 'get').then(record => {
@@ -3490,6 +3559,9 @@ async function changeHeaderGraphic(file, remove = false) {
     }
     setHeaderGraphicStatus(demo ? (remove ? '삭제했어요. (테스트 기기 전용)' : '저장했어요. (테스트 기기 전용)')
       : (remove ? '같은 계정의 이미지가 삭제됐어요.' : '저장했어요. 같은 계정의 다른 기기에도 반영돼요.'));
+    if (blob && headerGraphicWidget.dataset.desktopMode === 'moving' && window.matchMedia('(min-width: 769px)').matches) {
+      closeHeaderGraphicMenu();
+    }
   } catch (error) {
     if (generation !== headerGraphicGeneration || currentUser !== user) return;
     console.error('Header graphic change:', error);
@@ -3501,10 +3573,20 @@ async function changeHeaderGraphic(file, remove = false) {
   }
 }
 headerGraphicTile.addEventListener('click', () => {
-  const opening = headerGraphicMenu.hidden;
-  headerGraphicMenu.hidden = !opening;
-  headerGraphicTile.setAttribute('aria-expanded', String(opening));
+  if (!headerGraphicMenu.hidden) { closeHeaderGraphicMenu(); return; }
+  headerGraphicWidget.classList.add('menu-open');
+  headerGraphicMenu.hidden = false;
+  headerGraphicTile.setAttribute('aria-expanded', 'true');
+  positionHeaderGraphicMenu();
 });
+function selectHeaderGraphicMode(mode) {
+  if (!currentUser) return;
+  setHeaderGraphicMode(mode, true);
+  if (headerGraphicUrl) closeHeaderGraphicMenu();
+}
+headerGraphicFixed.addEventListener('click', () => selectHeaderGraphicMode('fixed'));
+headerGraphicMoving.addEventListener('click', () => selectHeaderGraphicMode('moving'));
+window.addEventListener('resize', positionHeaderGraphicMenu);
 headerGraphicChoose.addEventListener('click', () => {
   if (!currentUser || headerGraphicBusy) return;
   if (!isDemoUser(currentUser) && !headerGraphicCloudReady()) {

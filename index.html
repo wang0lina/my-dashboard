@@ -1568,7 +1568,7 @@
 <div id="dashboard">
   <div class="topbar">
     <div class="date-block">
-      <div class="date-main" id="topDate">2026년 9월 21일 월요일</div>
+      <div class="date-main" id="topDate">2026.09.21 (Mon)</div>
       <div class="user-tag" id="userTag"></div>
       <span class="switch-user-link" id="switchUserLink">Log Out</span>
     </div>
@@ -4062,10 +4062,12 @@ importDataInput.addEventListener('change', async () => {
 
 
 // ---------------- 상단 날짜 ----------------
-const WEEKDAY_KR = ['일','월','화','수','목','금','토'];
+const WEEKDAY_EN = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function formatDisplayDate(date) {
+  return `${date.getFullYear()}.${pad(date.getMonth()+1)}.${pad(date.getDate())} (${WEEKDAY_EN[date.getDay()]})`;
+}
 function updateTopDate() {
-  document.getElementById('topDate').textContent =
-    `${today.getFullYear()}년 ${today.getMonth()+1}월 ${today.getDate()}일 ${WEEKDAY_KR[today.getDay()]}요일`;
+  document.getElementById('topDate').textContent = formatDisplayDate(today);
 }
 function refreshTodayReference() {
   const now = new Date();
@@ -4251,8 +4253,7 @@ function renderDaily() {
   const key = fmt(dailyCursor);
   const isToday = sameDay(dailyCursor, today);
   dailyLabel.textContent = isToday ? '오늘' : `${dailyCursor.getMonth()+1}/${dailyCursor.getDate()}`;
-  document.getElementById('dailyHeaderDate').textContent =
-    `(${dailyCursor.getFullYear()}.${pad(dailyCursor.getMonth()+1)}.${pad(dailyCursor.getDate())}.${WEEKDAY_KR[dailyCursor.getDay()]}요일)`;
+  document.getElementById('dailyHeaderDate').textContent = formatDisplayDate(dailyCursor);
 
   const dayEvents = state.monthly[key] || [];
   document.getElementById('dailyCalEvents').innerHTML = dayEvents

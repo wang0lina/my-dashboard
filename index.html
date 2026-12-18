@@ -345,6 +345,35 @@
   .topbar .user-tag { font-size: 12px; color: #888; }
   .topbar .right-block { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 
+  /* 상단 사진/GIF: 모바일에서 날짜·버튼 2줄의 오른쪽 공간만 사용한다. */
+  .header-graphic-widget { display: none; position: relative; min-width: 0; min-height: 0; }
+  .header-graphic-tile {
+    position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px;
+    border: 1px dashed var(--accent-border); color: var(--accent); background: var(--accent-bg-soft);
+    display: flex; align-items: center; justify-content: center; padding: 3px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .header-graphic-tile.has-image { border-color: transparent; background: transparent; padding: 0; }
+  .header-graphic-tile img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 8px; }
+  .header-graphic-placeholder { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 600; line-height: 1.15; }
+  .header-graphic-placeholder strong { font-size: 20px; line-height: 1; font-weight: 400; }
+  .header-graphic-tile [hidden], .header-graphic-menu[hidden] { display: none !important; }
+  .header-graphic-menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 68; width: min(228px, calc(100vw - 24px));
+    border: 1px solid var(--accent-border-soft); border-radius: 10px; background: #fff;
+    padding: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.13);
+  }
+  .header-graphic-menu h3 { font-size: 13px; margin: 0 0 8px; }
+  .header-graphic-actions { display: flex; gap: 6px; }
+  .header-graphic-actions button {
+    flex: 1; min-height: 38px; padding: 5px 8px; border: 1px solid var(--accent-border);
+    border-radius: 7px; background: var(--accent-bg-soft); color: var(--accent-dark);
+    font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .header-graphic-actions button:disabled { opacity: .5; cursor: default; }
+  .header-graphic-status { font-size: 10.5px; line-height: 1.4; color: #777; margin-top: 8px; overflow-wrap: anywhere; }
+  .header-graphic-status.error { color: #b3261e; }
+
   .sync-wrap { position: relative; }
   .sync-status-btn.pending-btn {
     background: var(--accent);
@@ -1388,6 +1417,24 @@
     .topbar .date-main { font-size: 16px; }
     .topbar .right-block { flex: 1 1 100%; min-width: 0; justify-content: flex-start; gap: 5px; overflow-x: auto; padding-bottom: 2px; }
     .topbar .right-block > * { flex-shrink: 0; }
+    /* 사진/GIF는 날짜·툴바 옆에 고정하고 검색창은 전체 너비를 유지한다. */
+    .topbar {
+      display: grid; grid-template-columns: minmax(0, 1fr) clamp(64px, 21vw, 100px);
+      grid-template-areas: "date graphic" "actions graphic" "search search";
+      column-gap: 7px; row-gap: 6px;
+    }
+    .topbar .date-block { grid-area: date; }
+    .topbar .right-block { grid-area: actions; min-width: 0; scrollbar-width: none; }
+    .topbar .right-block::-webkit-scrollbar { display: none; }
+    .topbar .search-wrap { grid-area: search; width: 100%; }
+    .header-graphic-widget { display: block; grid-area: graphic; align-self: stretch; }
+    @media (max-width: 365px) {
+      .topbar { grid-template-columns: minmax(0, 1fr) 64px; column-gap: 5px; }
+      .topbar .right-block { gap: 4px; }
+      .topbar .sync-status-btn, .topbar .weekend-toggle-btn { padding-inline: 7px; }
+      .topbar .theme-btn, .topbar .bell-btn { width: 32px; min-width: 32px; }
+    }
+
     .switch-user-link { padding: 10px 4px; white-space: nowrap; }
     .weekend-toggle-btn, .theme-btn, .bell-btn { min-width: 36px; min-height: 36px; }
     .sync-status-btn { min-height: 36px; }
@@ -1531,6 +1578,22 @@
         </div>
       </div>
       <button class="bell-btn" id="bellBtn">🔔<span class="bell-dot" id="bellDot"></span></button>
+    </div>
+
+    <div class="header-graphic-widget" id="headerGraphicWidget">
+      <button type="button" class="header-graphic-tile" id="headerGraphicTile" aria-label="상단 이미지 추가" aria-expanded="false" aria-controls="headerGraphicMenu">
+        <span class="header-graphic-placeholder" id="headerGraphicPlaceholder"><strong>＋</strong><span>이미지 / GIF</span></span>
+        <img id="headerGraphicPreview" alt="" hidden>
+      </button>
+      <div class="header-graphic-menu" id="headerGraphicMenu" hidden>
+        <h3>상단 이미지</h3>
+        <div class="header-graphic-actions">
+          <button type="button" id="headerGraphicChoose">사진 / GIF 선택</button>
+          <button type="button" id="headerGraphicRemove" disabled>삭제</button>
+        </div>
+        <div class="header-graphic-status" id="headerGraphicStatus" role="status" aria-live="polite">JPG · PNG · GIF · WEBP / 최대 5MB</div>
+        <input type="file" id="headerGraphicFile" accept="image/jpeg,image/png,image/gif,image/webp" hidden>
+      </div>
     </div>
 
     <div class="bell-popover" id="bellPopover">
@@ -2732,6 +2795,7 @@ function attachCloudListeners(serial) {
     delete next.settings.schemaVersion;
     handleRemoteCloudSnapshot(next, doc.metadata.fromCache);
   }, error => cloudListenerError(error)));
+  attachHeaderGraphicSync(serial);
 }
 
 function cloudListenerError(error) {
@@ -3062,6 +3126,310 @@ function scheduleSave() {
   }
 }
 
+// ---------------- 모바일 상단 사진/GIF (업무 데이터와 별도, 같은 계정으로 동기화) ----------------
+const HEADER_GRAPHIC_LIMIT = 5 * 1024 * 1024;
+const HEADER_GRAPHIC_CHUNK_SIZE = 512 * 1024;
+const HEADER_GRAPHIC_MAX_PARTS = Math.ceil(HEADER_GRAPHIC_LIMIT / HEADER_GRAPHIC_CHUNK_SIZE);
+const HEADER_GRAPHIC_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+const headerGraphicWidget = document.getElementById('headerGraphicWidget');
+const headerGraphicTile = document.getElementById('headerGraphicTile');
+const headerGraphicPlaceholder = document.getElementById('headerGraphicPlaceholder');
+const headerGraphicPreview = document.getElementById('headerGraphicPreview');
+const headerGraphicMenu = document.getElementById('headerGraphicMenu');
+const headerGraphicChoose = document.getElementById('headerGraphicChoose');
+const headerGraphicRemove = document.getElementById('headerGraphicRemove');
+const headerGraphicStatus = document.getElementById('headerGraphicStatus');
+const headerGraphicFile = document.getElementById('headerGraphicFile');
+let headerGraphicUrl = '';
+let headerGraphicRevision = '';
+let headerGraphicGeneration = 0;
+let headerGraphicReadSerial = 0;
+let headerGraphicBusy = false;
+
+function setHeaderGraphicStatus(message = 'JPG · PNG · GIF · WEBP / 최대 5MB', error = false) {
+  headerGraphicStatus.textContent = message;
+  headerGraphicStatus.classList.toggle('error', error);
+}
+function setHeaderGraphicBusy(busy) {
+  headerGraphicBusy = busy;
+  headerGraphicChoose.disabled = busy;
+  headerGraphicRemove.disabled = busy || !headerGraphicUrl;
+  headerGraphicTile.setAttribute('aria-busy', String(busy));
+}
+function closeHeaderGraphicMenu() {
+  headerGraphicMenu.hidden = true;
+  headerGraphicTile.setAttribute('aria-expanded', 'false');
+}
+function showHeaderGraphic(blob = null, revision = '') {
+  if (blob && revision && revision === headerGraphicRevision && headerGraphicUrl) return;
+  const oldUrl = headerGraphicUrl;
+  headerGraphicUrl = blob ? URL.createObjectURL(blob) : '';
+  headerGraphicRevision = blob ? revision : '';
+  if (headerGraphicUrl) headerGraphicPreview.src = headerGraphicUrl;
+  else headerGraphicPreview.removeAttribute('src');
+  if (oldUrl) URL.revokeObjectURL(oldUrl);
+  headerGraphicPreview.hidden = !headerGraphicUrl;
+  headerGraphicPlaceholder.hidden = Boolean(headerGraphicUrl);
+  headerGraphicTile.classList.toggle('has-image', Boolean(headerGraphicUrl));
+  headerGraphicTile.setAttribute('aria-label', headerGraphicUrl ? '상단 이미지 변경 또는 삭제' : '상단 이미지 추가');
+  headerGraphicRemove.disabled = headerGraphicBusy || !headerGraphicUrl;
+}
+function resetHeaderGraphic() {
+  headerGraphicGeneration += 1;
+  headerGraphicReadSerial += 1;
+  closeHeaderGraphicMenu();
+  headerGraphicFile.value = '';
+  setHeaderGraphicBusy(false);
+  showHeaderGraphic();
+  setHeaderGraphicStatus();
+}
+function headerGraphicCacheKey(user) {
+  return userScopedKey('dashboardHeaderGraphic:', user);
+}
+// Blob은 localStorage 용량을 소모하지 않도록 별도 IndexedDB에 캐시한다.
+function headerGraphicCache(user, operation, record) {
+  const key = headerGraphicCacheKey(user);
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('이미지 기기 저장소를 사용할 수 없습니다.')); return; }
+    const open = indexedDB.open('dashboard-header-graphic-v1', 1);
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains('images')) open.result.createObjectStore('images');
+    };
+    open.onerror = () => reject(open.error || new Error('기기 저장소 오류'));
+    open.onblocked = () => reject(new Error('이미지 저장소가 잠겨 있습니다.'));
+    open.onsuccess = () => {
+      const db = open.result;
+      try {
+        const tx = db.transaction('images', operation === 'get' ? 'readonly' : 'readwrite');
+        const store = tx.objectStore('images');
+        const request = operation === 'get' ? store.get(key)
+          : operation === 'put' ? store.put(record, key) : store.delete(key);
+        tx.oncomplete = () => { db.close(); resolve(request.result); };
+        tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || request.error || new Error('기기 저장소 오류')); };
+      } catch (error) { db.close(); reject(error); }
+    };
+  });
+}
+function loadHeaderGraphicForUser(user) {
+  resetHeaderGraphic();
+  const generation = headerGraphicGeneration;
+  const readSerial = headerGraphicReadSerial;
+  headerGraphicCache(user, 'get').then(record => {
+    if (generation !== headerGraphicGeneration || readSerial !== headerGraphicReadSerial || currentUser !== user) return;
+    if (record && record.blob instanceof Blob && record.blob.size <= HEADER_GRAPHIC_LIMIT && HEADER_GRAPHIC_TYPES.includes(record.blob.type)) {
+      showHeaderGraphic(record.blob, record.revision);
+    }
+  }).catch(error => console.warn('Header graphic cache:', error));
+}
+
+function headerGraphicMime(bytes) {
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+  if (bytes.length >= 8 && [137,80,78,71,13,10,26,10].every((value, i) => bytes[i] === value)) return 'image/png';
+  const tag = String.fromCharCode(...bytes.slice(0, 16));
+  if (tag.startsWith('GIF87a') || tag.startsWith('GIF89a')) return 'image/gif';
+  if (tag.startsWith('RIFF') && tag.slice(8, 12) === 'WEBP') return 'image/webp';
+  return '';
+}
+async function validateHeaderGraphic(file) {
+  if (!file || !file.size) throw new Error('이미지 파일을 선택해 주세요.');
+  if (file.size > HEADER_GRAPHIC_LIMIT) throw new Error('파일이 5MB를 초과합니다. 더 작은 이미지/GIF를 선택해 주세요.');
+  const type = headerGraphicMime(new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+  if (!type) throw new Error('JPG, PNG, GIF, WEBP 파일만 사용할 수 있습니다.');
+  const blob = new Blob([file], { type });
+  const url = URL.createObjectURL(blob);
+  try {
+    await new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => {
+        if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth * image.naturalHeight > 25000000) {
+          reject(new Error('이미지 크기가 너무 큽니다. 더 작은 해상도로 선택해 주세요.'));
+        } else resolve();
+      };
+      image.onerror = () => reject(new Error('이미지 파일을 열 수 없습니다.'));
+      image.src = url;
+    });
+  } finally { URL.revokeObjectURL(url); }
+  return blob;
+}
+function validHeaderGraphicManifest(data) {
+  return data && typeof data.revision === 'string' && /^[a-f0-9]{24}$/.test(data.revision)
+    && HEADER_GRAPHIC_TYPES.includes(data.type)
+    && Number.isInteger(data.size) && data.size > 0 && data.size <= HEADER_GRAPHIC_LIMIT
+    && Number.isInteger(data.parts) && data.parts === Math.ceil(data.size / HEADER_GRAPHIC_CHUNK_SIZE)
+    && data.parts <= HEADER_GRAPHIC_MAX_PARTS;
+}
+function headerGraphicPartCount(data) {
+  return data && Number.isInteger(data.parts) ? Math.min(HEADER_GRAPHIC_MAX_PARTS, Math.max(0, data.parts)) : 0;
+}
+function headerGraphicCloudReady() {
+  return Boolean(currentUser && cloudStarted && cloudUid && firebaseDb && firebaseAuth
+    && firebaseAuth.currentUser && firebaseAuth.currentUser.uid === cloudUid
+    && navigator.onLine && canonicalUserId(cloudDisplayName) === canonicalUserId(currentUser));
+}
+function headerGraphicCollection(uid) {
+  return firestoreUserRoot(uid).collection('settings');
+}
+function headerGraphicPartRef(collection, index) {
+  return collection.doc('headerGraphicPart_' + index);
+}
+// 512KiB씩 분할하되 한 transaction으로 바꾸므로 다른 기기가 반쯤 업로드된 GIF를 볼 일이 없다.
+// 별도 settings 문서를 사용하여 업무/노트/기존 테마 데이터에 큰 바이너리가 들어가지 않는다.
+async function writeHeaderGraphicCloud(uid, blob, revision) {
+  const collection = headerGraphicCollection(uid);
+  const manifestRef = collection.doc('headerGraphic');
+  const bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+  const parts = blob ? Math.ceil(bytes.length / HEADER_GRAPHIC_CHUNK_SIZE) : 0;
+  return firebaseDb.runTransaction(async transaction => {
+    const previous = await transaction.get(manifestRef);
+    const previousParts = previous.exists ? headerGraphicPartCount(previous.data()) : 0;
+    if (blob) {
+      for (let index = 0; index < parts; index += 1) {
+        const chunk = bytes.subarray(index * HEADER_GRAPHIC_CHUNK_SIZE, Math.min(bytes.length, (index + 1) * HEADER_GRAPHIC_CHUNK_SIZE));
+        transaction.set(headerGraphicPartRef(collection, index), {
+          revision, index, bytes: firebase.firestore.Blob.fromUint8Array(chunk)
+        });
+      }
+      transaction.set(manifestRef, {
+        revision, type: blob.type, size: blob.size, parts,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      });
+    } else transaction.delete(manifestRef);
+    for (let index = parts; index < previousParts; index += 1) {
+      transaction.delete(headerGraphicPartRef(collection, index));
+    }
+  });
+}
+async function readHeaderGraphicCloud(collection, data) {
+  if (!validHeaderGraphicManifest(data)) throw new Error('저장된 이미지 형식이 올바르지 않습니다.');
+  const docs = await Promise.all(Array.from({ length: data.parts }, (_, index) =>
+    headerGraphicPartRef(collection, index).get({ source: 'server' })
+  ));
+  const chunks = docs.map((doc, index) => {
+    const part = doc.exists ? doc.data() : null;
+    if (!part || part.revision !== data.revision || part.index !== index || !part.bytes || typeof part.bytes.toUint8Array !== 'function') {
+      throw new Error('다른 기기에서 이미지를 변경하고 있습니다.');
+    }
+    const bytes = part.bytes.toUint8Array();
+    const expected = Math.min(HEADER_GRAPHIC_CHUNK_SIZE, data.size - index * HEADER_GRAPHIC_CHUNK_SIZE);
+    if (bytes.length !== expected) throw new Error('저장된 이미지 일부를 읽을 수 없습니다.');
+    return bytes;
+  });
+  if (headerGraphicMime(chunks[0]) !== data.type) throw new Error('저장된 이미지 형식이 올바르지 않습니다.');
+  return new Blob(chunks, { type: data.type });
+}
+function headerGraphicSyncMessage(error) {
+  if (error && (error.code === 'permission-denied' || error.code === 'firestore/permission-denied')) return '이미지 동기화 권한을 확인해 주세요. 기존 업무 데이터는 변경되지 않았습니다.';
+  if (error && (error.code === 'unavailable' || error.code === 'firestore/unavailable')) return '인터넷 연결을 확인한 후 다시 시도해 주세요.';
+  return (error && error.message) || '이미지를 동기화하지 못했습니다. 다시 시도해 주세요.';
+}
+function attachHeaderGraphicSync(serial) {
+  const user = currentUser;
+  const generation = headerGraphicGeneration;
+  const collection = headerGraphicCollection(cloudUid);
+  const isCurrent = () => serial === cloudSessionSerial && generation === headerGraphicGeneration && currentUser === user;
+  const unsubscribe = collection.doc('headerGraphic').onSnapshot({ includeMetadataChanges: true }, async document => {
+    if (!isCurrent() || document.metadata.hasPendingWrites || document.metadata.fromCache) return;
+    const readSerial = ++headerGraphicReadSerial;
+    if (!document.exists) {
+      showHeaderGraphic();
+      headerGraphicCache(user, 'delete').catch(error => console.warn('Header graphic cache:', error));
+      return;
+    }
+    const data = document.data();
+    if (data.revision === headerGraphicRevision && headerGraphicUrl) return;
+    try {
+      const blob = await readHeaderGraphicCloud(collection, data);
+      if (!isCurrent() || readSerial !== headerGraphicReadSerial) return;
+      showHeaderGraphic(blob, data.revision);
+      if (!headerGraphicBusy) setHeaderGraphicStatus('같은 계정의 이미지와 동기화됐어요. / 최대 5MB');
+      headerGraphicCache(user, 'put', { revision: data.revision, blob }).catch(error => console.warn('Header graphic cache:', error));
+    } catch (error) {
+      if (!isCurrent() || readSerial !== headerGraphicReadSerial) return;
+      console.warn('Header graphic read:', error);
+      setHeaderGraphicStatus(headerGraphicSyncMessage(error), true);
+    }
+  }, error => {
+    if (!isCurrent()) return;
+    console.warn('Header graphic sync:', error);
+    setHeaderGraphicStatus(headerGraphicSyncMessage(error), true);
+  });
+  cloudUnsubscribers.push(unsubscribe);
+}
+
+async function changeHeaderGraphic(file, remove = false) {
+  if (!currentUser || headerGraphicBusy) return;
+  const user = currentUser;
+  const generation = headerGraphicGeneration;
+  const demo = isDemoUser(user);
+  if (!demo && !headerGraphicCloudReady()) {
+    setHeaderGraphicStatus('동기화 연결 후 다시 시도해 주세요. 인터넷에 연결되어 있어야 변경할 수 있습니다.', true);
+    return;
+  }
+  const uid = cloudUid;
+  setHeaderGraphicBusy(true);
+  setHeaderGraphicStatus(remove ? '삭제 중…' : '이미지 확인 중…');
+  try {
+    const blob = remove ? null : await validateHeaderGraphic(file);
+    if (generation !== headerGraphicGeneration || currentUser !== user) return;
+    const revision = blob ? randomHex(12) : '';
+    const mutationReadSerial = ++headerGraphicReadSerial;
+    const operation = blob ? 'put' : 'delete';
+    const record = blob ? { revision, blob } : undefined;
+    if (demo) {
+      await headerGraphicCache(user, operation, record);
+    } else {
+      if (!headerGraphicCloudReady() || uid !== cloudUid) throw new Error('동기화가 끊어졌습니다. 다시 시도해 주세요.');
+      setHeaderGraphicStatus(remove ? '동기화하며 삭제 중…' : '다른 기기와 동기화 중…');
+      await writeHeaderGraphicCloud(uid, blob, revision);
+    }
+    if (generation !== headerGraphicGeneration || currentUser !== user) return;
+    // 다른 기기의 최신 manifest가 먼저 도착했다면 리스너의 결과를 덮어쓰지 않는다.
+    if (demo || mutationReadSerial === headerGraphicReadSerial) {
+      ++headerGraphicReadSerial;
+      showHeaderGraphic(blob, revision);
+      // 서버에 저장된 파일은 로컬 캐시 실패와 관계없이 정상 동기화된다.
+      if (!demo) headerGraphicCache(user, operation, record).catch(error => console.warn('Header graphic cache:', error));
+    }
+    setHeaderGraphicStatus(demo ? (remove ? '삭제했어요. (테스트 기기 전용)' : '저장했어요. (테스트 기기 전용)')
+      : (remove ? '같은 계정의 이미지가 삭제됐어요.' : '저장했어요. 같은 계정의 다른 기기에도 반영돼요.'));
+  } catch (error) {
+    if (generation !== headerGraphicGeneration || currentUser !== user) return;
+    console.error('Header graphic change:', error);
+    setHeaderGraphicStatus(headerGraphicSyncMessage(error), true);
+  } finally {
+    if (generation === headerGraphicGeneration && currentUser === user) {
+      setHeaderGraphicBusy(false);
+    }
+  }
+}
+headerGraphicTile.addEventListener('click', () => {
+  const opening = headerGraphicMenu.hidden;
+  headerGraphicMenu.hidden = !opening;
+  headerGraphicTile.setAttribute('aria-expanded', String(opening));
+});
+headerGraphicChoose.addEventListener('click', () => {
+  if (!currentUser || headerGraphicBusy) return;
+  if (!isDemoUser(currentUser) && !headerGraphicCloudReady()) {
+    setHeaderGraphicStatus('동기화 연결 후 다시 시도해 주세요. 인터넷에 연결되어 있어야 변경할 수 있습니다.', true);
+    return;
+  }
+  headerGraphicFile.value = '';
+  headerGraphicFile.click();
+});
+headerGraphicFile.addEventListener('change', () => {
+  const file = headerGraphicFile.files && headerGraphicFile.files[0];
+  if (file) void changeHeaderGraphic(file);
+});
+headerGraphicRemove.addEventListener('click', () => {
+  if (headerGraphicUrl && !headerGraphicBusy) void changeHeaderGraphic(null, true);
+});
+document.addEventListener('pointerdown', event => {
+  if (!headerGraphicMenu.hidden && !headerGraphicWidget.contains(event.target)) closeHeaderGraphicMenu();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && !headerGraphicMenu.hidden) closeHeaderGraphicMenu();
+});
+
 // ---------------- 로그인 (사번 + 비밀번호) ----------------
 const loginGate = document.getElementById('loginGate');
 const dashboard = document.getElementById('dashboard');
@@ -3134,6 +3502,7 @@ function enterDashboard(name) {
   switchMobilePanel('daily');
   loadStateFromStorage(name);
   currentUser = name;
+  loadHeaderGraphicForUser(name);
   localStorage.setItem('dashboardCurrentUser', name);
   localStorage.setItem('dashboardSessionDate', todayStr);
   userTag.textContent = isDemoUser(name) ? 'test · TEST' : name + '님';
@@ -3244,6 +3613,7 @@ switchUserLink.addEventListener('click', async () => {
   // 다른 계정으로 전환한 뒤 이전 계정의 알림이 울리지 않도록 기기 예약만 해제한다.
   clearMobileReminderSchedule(currentUser);
   currentUser = '';
+  resetHeaderGraphic();
   closeSearch();
   undoStack = [];
   state = emptyState();

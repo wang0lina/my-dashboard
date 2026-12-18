@@ -1461,6 +1461,28 @@
       border-radius: 6px 0 0 6px;
     }
   }
+  /* 딸기우유 핑크: 파스텔 버튼에는 진한 로즈 글씨를 사용해 가독성을 유지한다. */
+  :root.strawberry-pink-theme :is(
+    #sideMemoTab, .login-card button, .sync-status-btn.pending-btn,
+    .txt-export-row button, .search-filter-btn.active, .search-filter-actions button[type="submit"],
+    .weekend-toggle-btn.on, .bell-popover .add-btn, .add-row button,
+    .edit-input-row button, .subnote-input-row button, .subnote-edit-row button,
+    .mini-cal-cell.selected-date
+  ) {
+    background: #f5b6c4;
+    border-color: #e6b1bf;
+    color: #64293c;
+  }
+  :root.strawberry-pink-theme :is(
+    #sideMemoTab:hover, .login-card button:hover, .sync-status-btn.pending-btn:hover,
+    .sync-status-btn.pending-btn[aria-expanded="true"], .txt-export-row button:hover
+  ) {
+    background: #efa2b5;
+    border-color: #dc91a6;
+    color: #64293c;
+  }
+  :root.strawberry-pink-theme .progress-bar { background: #e88da6; }
+  :root.strawberry-pink-theme input[type="checkbox"] { accent-color: #b45072; }
 </style>
 </head>
 <body>
@@ -4679,6 +4701,7 @@ const THEME_PRESETS = [
   { name: '청록',       accent: '#31859b', dark: '#1f5c6b' },
   { name: '남색',       accent: '#264478', dark: '#1a2f54' },
   { name: '분홍',       accent: '#c9539b', dark: '#9c3c78' },
+  { name: '딸기우유 핑크', accent: '#f5b6c4', dark: '#84334e' },
   { name: '노랑',       accent: '#bf9000', dark: '#8f6c00' },
   { name: '회색',       accent: '#767171', dark: '#535050' },
   { name: '크림 옐로우 (#FFECBA)', accent: '#ffecba', dark: '#705300' }
@@ -4705,18 +4728,20 @@ function readableTextColor(hex) {
 function applyTheme(accentHex, darkHex) {
   const root = document.documentElement.style;
   const isCreamYellow = accentHex.toLowerCase() === '#ffecba';
+  const isStrawberryPink = accentHex.toLowerCase() === '#f5b6c4';
+  document.documentElement.classList.toggle('strawberry-pink-theme', isStrawberryPink);
   const lighterWeekColor = mixWithWhite(accentHex, 0.45);
   root.setProperty('--week-event-first', accentHex);
   root.setProperty('--week-event-second', lighterWeekColor);
   root.setProperty('--week-event-first-text', readableTextColor(accentHex));
   root.setProperty('--week-event-second-text', readableTextColor(lighterWeekColor));
-  root.setProperty('--accent', isCreamYellow ? '#806000' : accentHex);
+  root.setProperty('--accent', isStrawberryPink ? '#a34463' : isCreamYellow ? '#806000' : accentHex);
   root.setProperty('--accent-dark', darkHex);
-  root.setProperty('--accent-bg', isCreamYellow ? '#ffecba' : mixWithWhite(accentHex, 0.88));
-  root.setProperty('--accent-bg-soft', mixWithWhite(accentHex, 0.96));
-  root.setProperty('--accent-border', isCreamYellow ? '#d8be7a' : mixWithWhite(accentHex, 0.65));
-  root.setProperty('--accent-border-soft', isCreamYellow ? '#ead9aa' : mixWithWhite(accentHex, 0.82));
-  root.setProperty('--page-bg', isCreamYellow ? '#fff9e9' : mixWithWhite(accentHex, 0.94));
+  root.setProperty('--accent-bg', isStrawberryPink ? '#fce3e9' : isCreamYellow ? '#ffecba' : mixWithWhite(accentHex, 0.88));
+  root.setProperty('--accent-bg-soft', isStrawberryPink ? '#fff7f9' : mixWithWhite(accentHex, 0.96));
+  root.setProperty('--accent-border', isStrawberryPink ? '#e6b1bf' : isCreamYellow ? '#d8be7a' : mixWithWhite(accentHex, 0.65));
+  root.setProperty('--accent-border-soft', isStrawberryPink ? '#f2d3dc' : isCreamYellow ? '#ead9aa' : mixWithWhite(accentHex, 0.82));
+  root.setProperty('--page-bg', isStrawberryPink ? '#fff0f3' : isCreamYellow ? '#fff9e9' : mixWithWhite(accentHex, 0.94));
   const themeMeta = document.getElementById('themeColorMeta');
   if (themeMeta) themeMeta.content = accentHex;
 }

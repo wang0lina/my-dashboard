@@ -365,7 +365,11 @@
   }
   .header-graphic-menu h3 { font-size: 13px; margin: 0 0 8px; }
   .header-graphic-actions { display: flex; gap: 6px; }
-  .header-graphic-mode-options { display: none; }
+  .header-graphic-mode-options { display: flex; gap: 6px; margin-bottom: 9px; }
+  .header-graphic-mode-options button[aria-pressed="true"] {
+    background: var(--accent-bg); color: var(--accent-dark);
+    border-color: var(--accent); font-weight: 700;
+  }
   .header-graphic-actions button {
     flex: 1; min-height: 38px; padding: 5px 8px; border: 1px solid var(--accent-border);
     border-radius: 7px; background: var(--accent-bg-soft); color: var(--accent-dark);
@@ -1561,11 +1565,6 @@
       top: var(--header-graphic-menu-top, 79px);
       left: var(--header-graphic-menu-left, 12px);
     }
-    .header-graphic-mode-options { display: flex; gap: 6px; margin-bottom: 9px; }
-    .header-graphic-mode-options button[aria-pressed="true"] {
-      background: var(--accent-bg); color: var(--accent-dark);
-      border-color: var(--accent); font-weight: 700;
-    }
     @media (prefers-reduced-motion: reduce) {
       .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image { animation: none; }
     }
@@ -1579,6 +1578,29 @@
     .bell-popover { max-height: calc(100dvh - 90px); overflow-y: auto; }
   }
   @media (max-width: 768px) {
+    /* 모바일은 기존 이미지 크기와 상단 그리드를 유지하고 빈 공간 안에서만 이동한다. */
+    .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image {
+      z-index: 1;
+      animation: mobileHeaderGraphicTravel 5s ease-in-out infinite alternate;
+    }
+    @keyframes mobileHeaderGraphicTravel {
+      from { transform: translateX(0); }
+      to { transform: translateX(calc(0px - var(--mobile-graphic-travel, 0px))); }
+    }
+    .header-graphic-widget[data-mobile-mode="moving"]:has(.header-graphic-tile.has-image)::before {
+      content: ''; position: absolute; inset: 0 0 0 calc(0px - var(--mobile-graphic-travel, 0px));
+      cursor: pointer;
+    }
+    .header-graphic-widget.menu-open .header-graphic-tile { animation-play-state: paused; }
+    .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-menu {
+      position: fixed; right: auto;
+      left: var(--header-graphic-menu-left, 12px);
+      top: var(--header-graphic-menu-top, 130px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image { animation: none; }
+      .header-graphic-widget[data-mobile-mode="moving"]:has(.header-graphic-tile.has-image)::before { display: none; }
+    }
     .topbar .right-block > .bell-btn { margin-left: 0; }
     /* 모바일 업무 삭제 버튼: 글자와 터치 영역을 살짝 확대한다. */
     :is(.task-item, .weekly-item, .cal-event-row, .pending-item) .del-btn {
@@ -1723,7 +1745,7 @@
       </button>
       <div class="header-graphic-menu" id="headerGraphicMenu" hidden>
         <h3>상단 이미지</h3>
-        <div class="header-graphic-actions header-graphic-mode-options" role="group" aria-label="PC 이미지 표시 방식">
+        <div class="header-graphic-actions header-graphic-mode-options" role="group" aria-label="이미지 표시 방식">
           <button type="button" id="headerGraphicFixed" aria-pressed="true">고정하기</button>
           <button type="button" id="headerGraphicMoving" aria-pressed="false">움직이기</button>
         </div>
@@ -3298,23 +3320,53 @@ function setHeaderGraphicBusy(busy) {
   headerGraphicRemove.disabled = busy || !headerGraphicUrl;
   headerGraphicTile.setAttribute('aria-busy', String(busy));
 }
-// PC 표시 방식은 계정별로 이 브라우저에 저장하고 이미지는 기존 계정 동기화를 그대로 사용한다.
-function headerGraphicModeStorageKey(user) {
-  return userScopedKey('dashboardHeaderGraphicMode:', user);
+// 이미지는 계정으로 동기화하고 표시 방식은 PC·모바일별로 이 브라우저에 저장한다.
+function isDesktopHeaderGraphic() {
+  return window.matchMedia('(min-width: 769px)').matches;
 }
-function setHeaderGraphicMode(mode, persist = false) {
-  const value = mode === 'moving' ? 'moving' : 'fixed';
-  headerGraphicWidget.dataset.desktopMode = value;
+function headerGraphicModeStorageKey(user, desktop = true) {
+  return userScopedKey(desktop ? 'dashboardHeaderGraphicMode:' : 'dashboardMobileHeaderGraphicMode:', user);
+}
+function currentHeaderGraphicMode() {
+  const mode = headerGraphicWidget.dataset[isDesktopHeaderGraphic() ? 'desktopMode' : 'mobileMode'];
+  return mode === 'moving' ? 'moving' : 'fixed';
+}
+function updateHeaderGraphicModeControls() {
+  const value = currentHeaderGraphicMode();
   headerGraphicFixed.setAttribute('aria-pressed', String(value === 'fixed'));
   headerGraphicMoving.setAttribute('aria-pressed', String(value === 'moving'));
+}
+function setHeaderGraphicMode(mode, persist = false, desktop = isDesktopHeaderGraphic()) {
+  const value = mode === 'moving' ? 'moving' : 'fixed';
+  headerGraphicWidget.dataset[desktop ? 'desktopMode' : 'mobileMode'] = value;
+  updateHeaderGraphicModeControls();
   if (persist && currentUser) {
-    try { localStorage.setItem(headerGraphicModeStorageKey(currentUser), value); }
+    try { localStorage.setItem(headerGraphicModeStorageKey(currentUser, desktop), value); }
     catch (error) { console.warn('Header graphic mode storage:', error); }
   }
+  updateMobileHeaderGraphicTravel();
   positionHeaderGraphicMenu();
 }
+// 고정 이미지 칸의 왼쪽부터, 실제 날짜·로그아웃과 툴바 버튼 중 가장 오른쪽 끝까지를 이동 범위로 계산한다.
+function updateMobileHeaderGraphicTravel() {
+  if (isDesktopHeaderGraphic() || !headerGraphicWidget.offsetWidth) return;
+  const dateBlock = document.querySelector('.topbar .date-block');
+  const actions = document.querySelector('.topbar .right-block');
+  const rightEdges = [dateBlock, actions].flatMap(block => {
+    const limit = block.getBoundingClientRect().right;
+    return Array.from(block.children).filter(child => child.getClientRects().length)
+      .map(child => Math.min(limit, child.getBoundingClientRect().right));
+  });
+  const tileStart = headerGraphicWidget.getBoundingClientRect().left;
+  const safeStart = Math.max(...rightEdges) + 8;
+  const travel = Math.max(0, Math.floor(tileStart - safeStart));
+  const value = `${travel}px`;
+  if (headerGraphicWidget.style.getPropertyValue('--mobile-graphic-travel') !== value) {
+    headerGraphicWidget.style.setProperty('--mobile-graphic-travel', value);
+  }
+}
 function positionHeaderGraphicMenu() {
-  if (headerGraphicMenu.hidden || !window.matchMedia('(min-width: 769px)').matches) return;
+  if (headerGraphicMenu.hidden || (!isDesktopHeaderGraphic() && currentHeaderGraphicMode() !== 'moving')) return;
   const tile = headerGraphicTile.getBoundingClientRect();
   const header = headerGraphicWidget.closest('.topbar').getBoundingClientRect();
   const left = Math.max(12, Math.min(tile.right - headerGraphicMenu.offsetWidth, window.innerWidth - headerGraphicMenu.offsetWidth - 12));
@@ -3347,7 +3399,8 @@ function resetHeaderGraphic() {
   headerGraphicFile.value = '';
   setHeaderGraphicBusy(false);
   showHeaderGraphic();
-  setHeaderGraphicMode('fixed');
+  setHeaderGraphicMode('fixed', false, true);
+  setHeaderGraphicMode('fixed', false, false);
   setHeaderGraphicStatus();
 }
 function headerGraphicCacheKey(user) {
@@ -3379,8 +3432,10 @@ function headerGraphicCache(user, operation, record) {
 }
 function loadHeaderGraphicForUser(user) {
   resetHeaderGraphic();
-  try { setHeaderGraphicMode(localStorage.getItem(headerGraphicModeStorageKey(user))); }
-  catch (error) { console.warn('Header graphic mode storage:', error); }
+  try {
+    setHeaderGraphicMode(localStorage.getItem(headerGraphicModeStorageKey(user, true)), false, true);
+    setHeaderGraphicMode(localStorage.getItem(headerGraphicModeStorageKey(user, false)), false, false);
+  } catch (error) { console.warn('Header graphic mode storage:', error); }
   const generation = headerGraphicGeneration;
   const readSerial = headerGraphicReadSerial;
   headerGraphicCache(user, 'get').then(record => {
@@ -3561,7 +3616,7 @@ async function changeHeaderGraphic(file, remove = false) {
     }
     setHeaderGraphicStatus(demo ? (remove ? '삭제했어요. (테스트 기기 전용)' : '저장했어요. (테스트 기기 전용)')
       : (remove ? '같은 계정의 이미지가 삭제됐어요.' : '저장했어요. 같은 계정의 다른 기기에도 반영돼요.'));
-    if (blob && headerGraphicWidget.dataset.desktopMode === 'moving' && window.matchMedia('(min-width: 769px)').matches) {
+    if (blob && currentHeaderGraphicMode() === 'moving') {
       closeHeaderGraphicMenu();
     }
   } catch (error) {
@@ -3583,8 +3638,7 @@ function toggleHeaderGraphicMenu() {
 }
 headerGraphicTile.addEventListener('click', toggleHeaderGraphicMenu);
 headerGraphicWidget.addEventListener('click', event => {
-  if (event.target === headerGraphicWidget && headerGraphicUrl && headerGraphicWidget.dataset.desktopMode === 'moving'
-    && window.matchMedia('(min-width: 769px)').matches) toggleHeaderGraphicMenu();
+  if (event.target === headerGraphicWidget && headerGraphicUrl && currentHeaderGraphicMode() === 'moving') toggleHeaderGraphicMenu();
 });
 function selectHeaderGraphicMode(mode) {
   if (!currentUser) return;
@@ -3593,7 +3647,17 @@ function selectHeaderGraphicMode(mode) {
 }
 headerGraphicFixed.addEventListener('click', () => selectHeaderGraphicMode('fixed'));
 headerGraphicMoving.addEventListener('click', () => selectHeaderGraphicMode('moving'));
-window.addEventListener('resize', positionHeaderGraphicMenu);
+function refreshHeaderGraphicViewport() {
+  updateHeaderGraphicModeControls();
+  updateMobileHeaderGraphicTravel();
+  positionHeaderGraphicMenu();
+}
+window.addEventListener('resize', refreshHeaderGraphicViewport);
+if (typeof ResizeObserver !== 'undefined') {
+  const headerGraphicResizeObserver = new ResizeObserver(refreshHeaderGraphicViewport);
+  [headerGraphicWidget, ...document.querySelectorAll('.topbar .date-block, .topbar .date-block > *, .topbar .right-block, .topbar .right-block > *')]
+    .forEach(element => headerGraphicResizeObserver.observe(element));
+}
 headerGraphicChoose.addEventListener('click', () => {
   if (!currentUser || headerGraphicBusy) return;
   if (!isDemoUser(currentUser) && !headerGraphicCloudReady()) {
@@ -6937,6 +7001,7 @@ function arrangeToolbarForViewport() {
   }
   positionSettingsMenu();
   positionDesktopToolbarPopups();
+  refreshHeaderGraphicViewport();
 }
 arrangeToolbarForViewport();
 if (desktopToolbarMedia.addEventListener) desktopToolbarMedia.addEventListener('change', arrangeToolbarForViewport);

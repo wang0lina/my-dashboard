@@ -1526,6 +1526,20 @@
   .settings-popover .theme-swatch-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); justify-items: center; gap: 9px; }
   .settings-popover .icon-swatch-grid { max-height: 185px; overflow-y: auto; }
   .settings-popover .theme-swatch, .settings-popover .icon-swatch { width: 30px; height: 30px; }
+  /* PC 전용 상단: 로그아웃 옆에 설정 → 알림 → Pending → 검색을 배치한다. */
+  @media (min-width: 769px) {
+    .topbar { height: 75px; flex: 0 0 75px; justify-content: flex-start; gap: 12px; }
+    .topbar .right-block { gap: 10px; }
+    .topbar .search-wrap { flex: 0 1 250px; max-width: 250px; }
+    .bell-popover, .pending-panel, .search-popover {
+      position: fixed;
+      top: var(--toolbar-popup-top, 79px);
+      left: var(--toolbar-popup-left, 24px);
+      right: auto;
+    }
+    .search-popover { width: min(420px, calc(100vw - 24px)); min-width: 0; }
+    .bell-popover { max-height: calc(100dvh - 90px); overflow-y: auto; }
+  }
   @media (max-width: 768px) {
     .topbar .right-block > .bell-btn { margin-left: 0; }
     /* 모바일 업무 삭제 버튼: 글자와 터치 영역을 살짝 확대한다. */
@@ -3740,9 +3754,12 @@ function closeSettingsMenu() {
 function positionSettingsMenu() {
   if (settingsPopover.hidden) return;
   const anchor = settingsBtn.getBoundingClientRect();
-  const top = anchor.bottom + 7;
+  const desktop = desktopToolbarMedia.matches;
+  const top = desktop ? Math.max(anchor.bottom + 7, toolbarElement.getBoundingClientRect().bottom + 4) : anchor.bottom + 7;
   const width = settingsPopover.offsetWidth;
-  const right = Math.max(12, Math.min(window.innerWidth - anchor.right, window.innerWidth - width - 12));
+  const right = desktop
+    ? window.innerWidth - Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12)) - width
+    : Math.max(12, Math.min(window.innerWidth - anchor.right, window.innerWidth - width - 12));
   settingsPopover.style.top = top + 'px';
   settingsPopover.style.right = right + 'px';
   settingsPopover.style.maxHeight = Math.max(90, window.innerHeight - top - 12) + 'px';
@@ -4159,7 +4176,10 @@ async function tryPairWithWindowsHelper() {
 
 bellBtn.addEventListener('click', () => {
   bellPopover.classList.toggle('open');
-  if (bellPopover.classList.contains('open')) renderReminderPopover();
+  if (bellPopover.classList.contains('open')) {
+    renderReminderPopover();
+    positionDesktopToolbarPopup(bellPopover, bellBtn);
+  }
 });
 document.addEventListener('click', (e) => {
   if (!bellPopover.contains(e.target) && e.target !== bellBtn) {
@@ -5476,7 +5496,14 @@ pendingBtn.addEventListener('click', (event) => {
   renderPendingList();
   pendingPanel.classList.toggle('open');
   pendingBtn.setAttribute('aria-expanded', String(pendingPanel.classList.contains('open')));
-  if (pendingPanel.classList.contains('open')) focusInputOnDesktop(pendingInput, { preventScroll: true });
+  if (pendingPanel.classList.contains('open')) {
+    if (desktopToolbarMedia.matches) {
+      bellPopover.classList.remove('open');
+      if (!searchPopover.hidden) closeSearch(true);
+    }
+    positionDesktopToolbarPopup(pendingPanel, pendingBtn);
+    focusInputOnDesktop(pendingInput, { preventScroll: true });
+  }
 });
 
 // Pending 팝업 바깥(Pending 버튼 제외)을 누르면 닫는다.
@@ -6027,6 +6054,7 @@ function renderSearchHits(keepScroll = false) {
     : '<div class="search-empty">검색 조건에 맞는 업무가 없습니다.</div>';
   searchResults.classList.add('open');
   searchPopover.hidden = false;
+  positionDesktopToolbarPopup(searchPopover, searchInput);
   searchResults.scrollTop = scrollTop;
 }
 
@@ -6069,6 +6097,7 @@ searchFilterBtn.addEventListener('click', () => {
     setSearchFields(activeSearchFilters);
     searchFilters.hidden = false;
     searchPopover.hidden = false;
+    positionDesktopToolbarPopup(searchPopover, searchInput);
   } else {
     searchFilters.hidden = true;
     if (!searchInput.value.trim() && !hasSearchFilters()) searchPopover.hidden = true;
@@ -6788,6 +6817,39 @@ function renderAll() {
   renderSideMemoList();
   sideMemoTab.style.display = 'block';
 }
+
+// PC와 모바일의 실제 DOM 순서를 각각 맞춰 탭 이동 순서도 화면과 동일하게 유지한다.
+const desktopToolbarMedia = window.matchMedia('(min-width: 769px)');
+const toolbarElement = document.querySelector('.topbar');
+const toolbarActions = toolbarElement.querySelector('.right-block');
+function positionDesktopToolbarPopup(popup, button) {
+  if (!desktopToolbarMedia.matches || !popup.offsetWidth) return;
+  const anchor = button.getBoundingClientRect();
+  const left = Math.max(12, Math.min(anchor.left, window.innerWidth - popup.offsetWidth - 12));
+  const top = Math.max(anchor.bottom + 7, toolbarElement.getBoundingClientRect().bottom + 4);
+  popup.style.setProperty('--toolbar-popup-left', `${left}px`);
+  popup.style.setProperty('--toolbar-popup-top', `${top}px`);
+}
+function positionDesktopToolbarPopups() {
+  positionDesktopToolbarPopup(bellPopover, bellBtn);
+  positionDesktopToolbarPopup(pendingPanel, pendingBtn);
+  positionDesktopToolbarPopup(searchPopover, searchInput);
+}
+function arrangeToolbarForViewport() {
+  if (desktopToolbarMedia.matches) {
+    toolbarActions.after(searchWrap);
+    toolbarActions.append(settingsBtn, bellBtn, pendingBtn);
+  } else {
+    toolbarActions.before(searchWrap);
+    toolbarActions.append(pendingBtn, bellBtn, settingsBtn);
+  }
+  positionSettingsMenu();
+  positionDesktopToolbarPopups();
+}
+arrangeToolbarForViewport();
+if (desktopToolbarMedia.addEventListener) desktopToolbarMedia.addEventListener('change', arrangeToolbarForViewport);
+else desktopToolbarMedia.addListener(arrangeToolbarForViewport);
+window.addEventListener('resize', positionDesktopToolbarPopups);
 
 // 같은 날 안에 이미 로그인했던 사번이면 비밀번호를 다시 묻지 않고 바로 들어간다.
 // 날짜가 바뀌었거나 Log Out한 적이 있으면 세션이 없으므로 다시 로그인해야 한다.

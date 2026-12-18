@@ -1528,6 +1528,11 @@
   .settings-popover .theme-swatch, .settings-popover .icon-swatch { width: 30px; height: 30px; }
   @media (max-width: 768px) {
     .topbar .right-block > .bell-btn { margin-left: 0; }
+    /* 모바일 업무 삭제 버튼: 글자와 터치 영역을 살짝 확대한다. */
+    :is(.task-item, .weekly-item, .cal-event-row, .pending-item) .del-btn {
+      font-size: 16px;
+      padding: 0 4px;
+    }
     .settings-popover { right: 12px; }
     .settings-popover .settings-row { min-height: 46px; }
   }

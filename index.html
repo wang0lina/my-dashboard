@@ -1550,7 +1550,7 @@
     .topbar .header-graphic-placeholder { font-size: 8.5px; }
     .topbar .header-graphic-placeholder strong { font-size: 19px; }
     .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image {
-      animation: desktopHeaderGraphicTravel 5s ease-in-out infinite alternate;
+      animation: desktopHeaderGraphicTravel 8s linear infinite alternate;
     }
     @keyframes desktopHeaderGraphicTravel {
       from { right: 0; }
@@ -1581,7 +1581,7 @@
     /* 모바일은 기존 이미지 크기와 상단 그리드를 유지하고 빈 공간 안에서만 이동한다. */
     .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image {
       z-index: 1;
-      animation: mobileHeaderGraphicTravel 5s ease-in-out infinite alternate;
+      animation: mobileHeaderGraphicTravel 8s linear infinite alternate;
     }
     @keyframes mobileHeaderGraphicTravel {
       from { transform: translateX(0); }

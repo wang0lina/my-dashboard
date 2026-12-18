@@ -1552,8 +1552,10 @@
       from { right: 0; }
       to { right: calc(100% - var(--header-graphic-size)); }
     }
-    .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile:is(:hover, :focus-visible),
+    .header-graphic-widget[data-desktop-mode="moving"]:hover .header-graphic-tile,
+    .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile:focus-visible,
     .header-graphic-widget.menu-open .header-graphic-tile { animation-play-state: paused; }
+    .header-graphic-widget[data-desktop-mode="moving"]:has(.header-graphic-tile.has-image) { cursor: pointer; }
     .topbar .header-graphic-menu {
       position: fixed; right: auto;
       top: var(--header-graphic-menu-top, 79px);
@@ -3572,12 +3574,17 @@ async function changeHeaderGraphic(file, remove = false) {
     }
   }
 }
-headerGraphicTile.addEventListener('click', () => {
+function toggleHeaderGraphicMenu() {
   if (!headerGraphicMenu.hidden) { closeHeaderGraphicMenu(); return; }
   headerGraphicWidget.classList.add('menu-open');
   headerGraphicMenu.hidden = false;
   headerGraphicTile.setAttribute('aria-expanded', 'true');
   positionHeaderGraphicMenu();
+}
+headerGraphicTile.addEventListener('click', toggleHeaderGraphicMenu);
+headerGraphicWidget.addEventListener('click', event => {
+  if (event.target === headerGraphicWidget && headerGraphicUrl && headerGraphicWidget.dataset.desktopMode === 'moving'
+    && window.matchMedia('(min-width: 769px)').matches) toggleHeaderGraphicMenu();
 });
 function selectHeaderGraphicMode(mode) {
   if (!currentUser) return;

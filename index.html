@@ -1703,6 +1703,17 @@
 function canonicalUserId(userId) {
   return String(userId || '').trim().normalize('NFKC').toLowerCase();
 }
+// 모바일에서는 창을 열거나 수정 버튼을 눌러도 입력칸에 자동으로 포커스를 주지 않는다.
+function isMobileInputMode() {
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+    || Boolean(window.WebToApk)
+    || window.matchMedia('(max-width: 768px), (pointer: coarse)').matches;
+}
+function focusInputOnDesktop(input, options) {
+  if (isMobileInputMode()) return false;
+  input.focus(options);
+  return true;
+}
 const DEMO_USER_ID = '__dashboard_demo_local_v1__';
 const isDemoUser = userId => userId === DEMO_USER_ID;
 function userScopedKey(prefix, userId) {
@@ -2649,8 +2660,7 @@ function applyCloudSnapshot(snapshotValue) {
 
     if (focusInfo) {
       const target = document.getElementById(focusInfo.id);
-      if (target) {
-        target.focus({ preventScroll: true });
+      if (target && (target === document.activeElement || focusInputOnDesktop(target, { preventScroll: true }))) {
         if (focusInfo.start !== null && typeof target.setSelectionRange === 'function') {
           const limit = String(target.value || '').length;
           target.setSelectionRange(Math.min(focusInfo.start, limit), Math.min(focusInfo.end, limit));
@@ -3161,7 +3171,7 @@ async function doLogin() {
     if (pw !== '0000') {
       loginStatus.textContent = '테스트 계정 비밀번호가 일치하지 않습니다.';
       clearLoginPin();
-      userPwInput.focus();
+      focusInputOnDesktop(userPwInput);
       return;
     }
     enterDashboard(DEMO_USER_ID);
@@ -3206,13 +3216,13 @@ async function doLogin() {
   } catch (error) {
     loginStatus.textContent = friendlyAuthError(error);
     clearLoginPin();
-    userPwInput.focus();
+    focusInputOnDesktop(userPwInput);
   } finally {
     loginBtn.disabled = false;
   }
 }
 loginBtn.addEventListener('click', doLogin);
-userIdInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') userPwInput.focus(); });
+userIdInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') focusInputOnDesktop(userPwInput); });
 userPwInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
 switchUserLink.addEventListener('click', async () => {
   persistLocalStateNow(currentUser);
@@ -3245,7 +3255,7 @@ switchUserLink.addEventListener('click', async () => {
   loginGate.style.display = 'flex';
   userIdInput.value = '';
   clearLoginPin();
-  userIdInput.focus();
+  focusInputOnDesktop(userIdInput);
   sideMemoTab.style.display = 'none';
   sideMemoPanel.classList.remove('open');
   syncPopover.classList.remove('open');
@@ -3821,8 +3831,7 @@ function renderDaily() {
         const input = row.querySelector('.edit-input');
         input.dataset.originalValue = input.value;
         autoGrowTextarea(input);
-        input.focus();
-        input.select();
+        if (focusInputOnDesktop(input)) input.select();
       }
     });
   });
@@ -3845,7 +3854,7 @@ function renderDaily() {
       if (row.style.display === 'flex') {
         const input = row.querySelector('.subnote-input');
         autoGrowTextarea(input);
-        input.focus();
+        focusInputOnDesktop(input);
       }
     });
   });
@@ -3883,8 +3892,7 @@ function renderDaily() {
         const input = row.querySelector('.subnote-edit-input');
         input.dataset.originalValue = input.value;
         autoGrowTextarea(input);
-        input.focus();
-        input.select();
+        if (focusInputOnDesktop(input)) input.select();
       }
     });
   });
@@ -4074,8 +4082,7 @@ function renderWeekly() {
         const input = row.querySelector('.edit-input');
         input.dataset.originalValue = input.value;
         autoGrowTextarea(input);
-        input.focus();
-        input.select();
+        if (focusInputOnDesktop(input)) input.select();
       }
     });
   });
@@ -4131,7 +4138,7 @@ function renderWeekly() {
       if (row.style.display === 'flex') {
         const input = row.querySelector('.subnote-input');
         autoGrowTextarea(input);
-        input.focus();
+        focusInputOnDesktop(input);
       }
     });
   });
@@ -4169,8 +4176,7 @@ function renderWeekly() {
         const input = row.querySelector('.subnote-edit-input');
         input.dataset.originalValue = input.value;
         autoGrowTextarea(input);
-        input.focus();
-        input.select();
+        if (focusInputOnDesktop(input)) input.select();
       }
     });
   });
@@ -4818,8 +4824,7 @@ function renderCalEvents() {
         const input = row.querySelector('.edit-input');
         input.dataset.originalValue = input.value;
         autoGrowTextarea(input);
-        input.focus();
-        input.select();
+        if (focusInputOnDesktop(input)) input.select();
       }
     });
   });
@@ -4956,8 +4961,9 @@ function renderPendingList() {
     const input = pendingList.querySelector('.pending-edit-input');
     if (input) {
       input.value = pendingItems[pendingEditingIdx].text;
-      input.focus({ preventScroll: true });
-      input.setSelectionRange(input.value.length, input.value.length);
+      if (focusInputOnDesktop(input, { preventScroll: true })) {
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
     }
   }
 }
@@ -4980,7 +4986,7 @@ pendingBtn.addEventListener('click', (event) => {
   renderPendingList();
   pendingPanel.classList.toggle('open');
   pendingBtn.setAttribute('aria-expanded', String(pendingPanel.classList.contains('open')));
-  if (pendingPanel.classList.contains('open')) pendingInput.focus({ preventScroll: true });
+  if (pendingPanel.classList.contains('open')) focusInputOnDesktop(pendingInput, { preventScroll: true });
 });
 
 // Pending 팝업 바깥(Pending 버튼 제외)을 누르면 닫는다.
@@ -5213,8 +5219,9 @@ function renderSideMemoList() {
         input.dataset.originalValue = input.value;
         autoGrowTextarea(input);
         // 포커스가 목록을 아래로 끌고 가지 않도록 스크롤은 건드리지 않는다.
-        input.focus({ preventScroll: true });
-        input.setSelectionRange(input.value.length, input.value.length);
+        if (focusInputOnDesktop(input, { preventScroll: true })) {
+          input.setSelectionRange(input.value.length, input.value.length);
+        }
       }
     });
   });
@@ -5245,8 +5252,7 @@ function renderSideMemoList() {
   if (activeInfo) {
     const restored = Array.from(sideMemoListEl.querySelectorAll(`.${activeInfo.cls.split(' ')[0]}`))
       .find(el => !activeInfo.memoId || el.dataset.id === activeInfo.memoId);
-    if (restored) {
-      restored.focus({ preventScroll: true });
+    if (restored && (restored === document.activeElement || focusInputOnDesktop(restored, { preventScroll: true }))) {
       const limit = restored.value.length;
       restored.setSelectionRange(Math.min(activeInfo.start, limit), Math.min(activeInfo.end, limit));
     }
@@ -5266,7 +5272,7 @@ function addSideMemo() {
     row.style.display = 'flex';
     const input = row.querySelector('.memo-title-input');
     input.dataset.originalValue = '';
-    input.focus({ preventScroll: true });
+    focusInputOnDesktop(input, { preventScroll: true });
   }
 }
 
@@ -6317,7 +6323,7 @@ if (!autoLoginToday()) {
   const savedUserId = localStorage.getItem('dashboardCurrentUser');
   if (savedUserId) {
     userIdInput.value = isDemoUser(savedUserId) ? 'test' : savedUserId;
-    userPwInput.focus();
+    focusInputOnDesktop(userPwInput);
   }
 }
 </script>

@@ -346,7 +346,7 @@
   .topbar .right-block { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 
   /* 상단 사진/GIF: 모바일에서 날짜·버튼 2줄의 오른쪽 공간만 사용한다. */
-  .header-graphic-widget { display: none; position: relative; min-width: 0; min-height: 0; }
+  .header-graphic-widget { --header-graphic-leg-duration: 8s; display: none; position: relative; min-width: 0; min-height: 0; }
   .header-graphic-tile {
     position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 10px;
     border: 1px dashed var(--accent-border); color: var(--accent); background: var(--accent-bg-soft);
@@ -1550,7 +1550,15 @@
     .topbar .header-graphic-placeholder { font-size: 8.5px; }
     .topbar .header-graphic-placeholder strong { font-size: 19px; }
     .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image {
-      animation: desktopHeaderGraphicTravel 8s linear infinite alternate;
+      animation: desktopHeaderGraphicTravel var(--header-graphic-leg-duration) linear infinite alternate;
+    }
+    .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image img {
+      animation: desktopHeaderGraphicTurn calc(var(--header-graphic-leg-duration) * 2) steps(1, end) infinite;
+      animation-play-state: inherit;
+    }
+    @keyframes desktopHeaderGraphicTurn {
+      0%, 100% { transform: scaleX(1); }
+      50% { transform: scaleX(-1); }
     }
     @keyframes desktopHeaderGraphicTravel {
       from { right: 0; }
@@ -1566,7 +1574,8 @@
       left: var(--header-graphic-menu-left, 12px);
     }
     @media (prefers-reduced-motion: reduce) {
-      .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image { animation: none; }
+      .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image,
+      .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image img { animation: none; }
     }
     .bell-popover, .pending-panel, .search-popover {
       position: fixed;
@@ -1581,7 +1590,15 @@
     /* 모바일은 기존 이미지 크기와 상단 그리드를 유지하고 빈 공간 안에서만 이동한다. */
     .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image {
       z-index: 1;
-      animation: mobileHeaderGraphicTravel 8s linear infinite alternate;
+      animation: mobileHeaderGraphicTravel var(--header-graphic-leg-duration) linear infinite alternate;
+    }
+    .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image img {
+      animation: mobileHeaderGraphicTurn calc(var(--header-graphic-leg-duration) * 2) steps(1, end) infinite;
+      animation-play-state: inherit;
+    }
+    @keyframes mobileHeaderGraphicTurn {
+      0%, 100% { transform: scaleX(1); }
+      50% { transform: scaleX(-1); }
     }
     @keyframes mobileHeaderGraphicTravel {
       from { transform: translateX(0); }
@@ -1598,7 +1615,8 @@
       top: var(--header-graphic-menu-top, 130px);
     }
     @media (prefers-reduced-motion: reduce) {
-      .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image { animation: none; }
+      .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image,
+      .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image img { animation: none; }
       .header-graphic-widget[data-mobile-mode="moving"]:has(.header-graphic-tile.has-image)::before { display: none; }
     }
     .topbar .right-block > .bell-btn { margin-left: 0; }

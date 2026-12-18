@@ -1588,6 +1588,7 @@
   }
   @media (max-width: 768px) {
     /* 모바일은 기존 이미지 크기와 상단 그리드를 유지하고 빈 공간 안에서만 이동한다. */
+    .header-graphic-widget { --header-graphic-leg-duration: 7.5s; }
     .header-graphic-widget[data-mobile-mode="moving"] .header-graphic-tile.has-image {
       z-index: 1;
       animation: mobileHeaderGraphicTravel var(--header-graphic-leg-duration) linear infinite alternate;

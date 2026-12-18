@@ -3328,6 +3328,8 @@ let headerGraphicRevision = '';
 let headerGraphicGeneration = 0;
 let headerGraphicReadSerial = 0;
 let headerGraphicBusy = false;
+let headerGraphicModeBusy = false;
+let headerGraphicModeReadSerial = 0;
 
 function setHeaderGraphicStatus(message = 'JPG · PNG · GIF · WEBP / 최대 5MB', error = false) {
   headerGraphicStatus.textContent = message;
@@ -3339,12 +3341,25 @@ function setHeaderGraphicBusy(busy) {
   headerGraphicRemove.disabled = busy || !headerGraphicUrl;
   headerGraphicTile.setAttribute('aria-busy', String(busy));
 }
-// 이미지는 계정으로 동기화하고 표시 방식은 PC·모바일별로 이 브라우저에 저장한다.
+// 상단 이미지 표시 방식은 같은 계정의 PC·모바일에서 공유한다.
 function isDesktopHeaderGraphic() {
   return window.matchMedia('(min-width: 769px)').matches;
 }
-function headerGraphicModeStorageKey(user, desktop = true) {
-  return userScopedKey(desktop ? 'dashboardHeaderGraphicMode:' : 'dashboardMobileHeaderGraphicMode:', user);
+function headerGraphicModeStorageKey(user) {
+  return userScopedKey('dashboardHeaderGraphicSharedMode:', user);
+}
+function validHeaderGraphicMode(mode) {
+  return mode === 'fixed' || mode === 'moving';
+}
+function localHeaderGraphicMode(user) {
+  const shared = localStorage.getItem(headerGraphicModeStorageKey(user));
+  if (validHeaderGraphicMode(shared)) return shared;
+  // 기존 기기별 설정을 처음 연결되는 기기의 현재 표시 방식으로 이전한다.
+  const pc = localStorage.getItem(userScopedKey('dashboardHeaderGraphicMode:', user));
+  const mobile = localStorage.getItem(userScopedKey('dashboardMobileHeaderGraphicMode:', user));
+  const preferred = isDesktopHeaderGraphic() ? pc : mobile;
+  const fallback = isDesktopHeaderGraphic() ? mobile : pc;
+  return validHeaderGraphicMode(preferred) ? preferred : validHeaderGraphicMode(fallback) ? fallback : 'fixed';
 }
 function currentHeaderGraphicMode() {
   const mode = headerGraphicWidget.dataset[isDesktopHeaderGraphic() ? 'desktopMode' : 'mobileMode'];
@@ -3355,16 +3370,22 @@ function updateHeaderGraphicModeControls() {
   headerGraphicFixed.setAttribute('aria-pressed', String(value === 'fixed'));
   headerGraphicMoving.setAttribute('aria-pressed', String(value === 'moving'));
 }
-function setHeaderGraphicMode(mode, persist = false, desktop = isDesktopHeaderGraphic()) {
+function setHeaderGraphicMode(mode, persist = false) {
   const value = mode === 'moving' ? 'moving' : 'fixed';
-  headerGraphicWidget.dataset[desktop ? 'desktopMode' : 'mobileMode'] = value;
+  headerGraphicWidget.dataset.desktopMode = value;
+  headerGraphicWidget.dataset.mobileMode = value;
   updateHeaderGraphicModeControls();
   if (persist && currentUser) {
-    try { localStorage.setItem(headerGraphicModeStorageKey(currentUser, desktop), value); }
+    try { localStorage.setItem(headerGraphicModeStorageKey(currentUser), value); }
     catch (error) { console.warn('Header graphic mode storage:', error); }
   }
   updateMobileHeaderGraphicTravel();
   positionHeaderGraphicMenu();
+}
+function setHeaderGraphicModeBusy(busy) {
+  headerGraphicModeBusy = busy;
+  headerGraphicFixed.disabled = busy;
+  headerGraphicMoving.disabled = busy;
 }
 // 고정 이미지 칸의 왼쪽부터, 실제 날짜·로그아웃과 툴바 버튼 중 가장 오른쪽 끝까지를 이동 범위로 계산한다.
 function updateMobileHeaderGraphicTravel() {
@@ -3418,8 +3439,9 @@ function resetHeaderGraphic() {
   headerGraphicFile.value = '';
   setHeaderGraphicBusy(false);
   showHeaderGraphic();
-  setHeaderGraphicMode('fixed', false, true);
-  setHeaderGraphicMode('fixed', false, false);
+  headerGraphicModeReadSerial += 1;
+  setHeaderGraphicModeBusy(false);
+  setHeaderGraphicMode('fixed');
   setHeaderGraphicStatus();
 }
 function headerGraphicCacheKey(user) {
@@ -3451,10 +3473,8 @@ function headerGraphicCache(user, operation, record) {
 }
 function loadHeaderGraphicForUser(user) {
   resetHeaderGraphic();
-  try {
-    setHeaderGraphicMode(localStorage.getItem(headerGraphicModeStorageKey(user, true)), false, true);
-    setHeaderGraphicMode(localStorage.getItem(headerGraphicModeStorageKey(user, false)), false, false);
-  } catch (error) { console.warn('Header graphic mode storage:', error); }
+  try { setHeaderGraphicMode(localHeaderGraphicMode(user), true); }
+  catch (error) { console.warn('Header graphic mode storage:', error); }
   const generation = headerGraphicGeneration;
   const readSerial = headerGraphicReadSerial;
   headerGraphicCache(user, 'get').then(record => {
@@ -3565,11 +3585,50 @@ function headerGraphicSyncMessage(error) {
   if (error && (error.code === 'unavailable' || error.code === 'firestore/unavailable')) return '인터넷 연결을 확인한 후 다시 시도해 주세요.';
   return (error && error.message) || '이미지를 동기화하지 못했습니다. 다시 시도해 주세요.';
 }
+// 표시 방식은 이미지 바이너리 및 업무 데이터와 독립된 작은 설정 문서로 동기화한다.
+function attachHeaderGraphicModeSync(collection, isCurrent) {
+  const ref = collection.doc('headerGraphicMode');
+  let initializing = false;
+  const unsubscribe = ref.onSnapshot({ includeMetadataChanges: true }, async doc => {
+    if (!isCurrent() || doc.metadata.hasPendingWrites || doc.metadata.fromCache) return;
+    const mode = doc.exists ? doc.data().mode : null;
+    if (validHeaderGraphicMode(mode)) {
+      ++headerGraphicModeReadSerial;
+      setHeaderGraphicMode(mode, true);
+      return;
+    }
+    if (initializing || !headerGraphicCloudReady()) return;
+    initializing = true;
+    const candidate = currentHeaderGraphicMode();
+    const readSerial = headerGraphicModeReadSerial;
+    try {
+      const saved = await firebaseDb.runTransaction(async transaction => {
+        const existing = await transaction.get(ref);
+        const existingMode = existing.exists ? existing.data().mode : null;
+        if (validHeaderGraphicMode(existingMode)) return existingMode;
+        transaction.set(ref, { mode: candidate, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        return candidate;
+      });
+      if (isCurrent() && readSerial === headerGraphicModeReadSerial) setHeaderGraphicMode(saved, true);
+    } catch (error) {
+      if (isCurrent()) {
+        console.warn('Header graphic mode initialization:', error);
+        if (!headerGraphicBusy) setHeaderGraphicStatus('표시 방식 동기화에 실패했습니다. 연결 후 다시 시도해 주세요.', true);
+      }
+    } finally { initializing = false; }
+  }, error => {
+    if (!isCurrent()) return;
+    console.warn('Header graphic mode sync:', error);
+    if (!headerGraphicBusy) setHeaderGraphicStatus('표시 방식 동기화에 실패했습니다. 연결 후 다시 시도해 주세요.', true);
+  });
+  cloudUnsubscribers.push(unsubscribe);
+}
 function attachHeaderGraphicSync(serial) {
   const user = currentUser;
   const generation = headerGraphicGeneration;
   const collection = headerGraphicCollection(cloudUid);
   const isCurrent = () => serial === cloudSessionSerial && generation === headerGraphicGeneration && currentUser === user;
+  attachHeaderGraphicModeSync(collection, isCurrent);
   const unsubscribe = collection.doc('headerGraphic').onSnapshot({ includeMetadataChanges: true }, async document => {
     if (!isCurrent() || document.metadata.hasPendingWrites || document.metadata.fromCache) return;
     const readSerial = ++headerGraphicReadSerial;
@@ -3659,10 +3718,43 @@ headerGraphicTile.addEventListener('click', toggleHeaderGraphicMenu);
 headerGraphicWidget.addEventListener('click', event => {
   if (event.target === headerGraphicWidget && headerGraphicUrl && currentHeaderGraphicMode() === 'moving') toggleHeaderGraphicMenu();
 });
-function selectHeaderGraphicMode(mode) {
-  if (!currentUser) return;
-  setHeaderGraphicMode(mode, true);
-  if (headerGraphicUrl) closeHeaderGraphicMenu();
+async function selectHeaderGraphicMode(mode) {
+  if (!currentUser || headerGraphicModeBusy || !validHeaderGraphicMode(mode)) return;
+  const user = currentUser;
+  if (isDemoUser(user)) {
+    setHeaderGraphicMode(mode, true);
+    if (headerGraphicUrl) closeHeaderGraphicMenu();
+    return;
+  }
+  if (!headerGraphicCloudReady()) {
+    setHeaderGraphicStatus('동기화 연결 후 다시 시도해 주세요. 인터넷 연결이 필요합니다.', true);
+    return;
+  }
+  const generation = headerGraphicGeneration;
+  const session = cloudSessionSerial;
+  const ref = headerGraphicCollection(cloudUid).doc('headerGraphicMode');
+  const readSerial = headerGraphicModeReadSerial;
+  const isCurrent = () => currentUser === user && headerGraphicGeneration === generation && cloudSessionSerial === session;
+  setHeaderGraphicModeBusy(true);
+  setHeaderGraphicStatus('표시 방식 동기화 중…');
+  try {
+    await firebaseDb.runTransaction(async transaction => {
+      await transaction.get(ref);
+      transaction.set(ref, { mode, updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    });
+    if (!isCurrent()) return;
+    // 서버 리스너가 이미 더 최신 값을 받았다면 그 상태를 유지한다.
+    if (readSerial === headerGraphicModeReadSerial) setHeaderGraphicMode(mode, true);
+    setHeaderGraphicStatus('같은 계정의 PC·모바일에 표시 방식이 동기화됐어요.');
+    if (headerGraphicUrl) closeHeaderGraphicMenu();
+  } catch (error) {
+    if (isCurrent()) {
+      console.warn('Header graphic mode change:', error);
+      setHeaderGraphicStatus('표시 방식 동기화에 실패했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.', true);
+    }
+  } finally {
+    if (currentUser === user && headerGraphicGeneration === generation) setHeaderGraphicModeBusy(false);
+  }
 }
 headerGraphicFixed.addEventListener('click', () => selectHeaderGraphicMode('fixed'));
 headerGraphicMoving.addEventListener('click', () => selectHeaderGraphicMode('moving'));

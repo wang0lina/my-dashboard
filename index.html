@@ -1483,6 +1483,54 @@
   }
   :root.strawberry-pink-theme .progress-bar { background: #e88da6; }
   :root.strawberry-pink-theme input[type="checkbox"] { accent-color: #b45072; }
+  /* 설정 메뉴: 기존 상단 조작을 PC/모바일 공통 세로 목록으로 정리한다. */
+  .settings-gear-btn[aria-expanded="true"] { border-color: var(--accent-border); background: var(--accent-bg); }
+  .settings-popover {
+    position: fixed; top: 58px; right: 24px; z-index: 69;
+    width: min(318px, calc(100vw - 24px)); max-height: calc(100dvh - 80px);
+    overflow-y: auto; overscroll-behavior: contain; padding: 12px;
+    border: 1px solid var(--accent-border-soft); border-radius: 12px;
+    background: #fff; box-shadow: 0 10px 28px rgba(0,0,0,.14);
+  }
+  .settings-popover[hidden] { display: none !important; }
+  .settings-popover > h3 { margin: 2px 6px 9px; font-size: 14px; color: var(--accent-dark); }
+  .settings-popover .settings-section + .settings-section { border-top: 1px solid var(--accent-border-soft); }
+  .settings-popover .settings-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 9px; width: 100%;
+    height: auto; min-height: 44px; padding: 8px 9px; border: 0; border-radius: 7px;
+    background: #fff; color: #333; font: inherit; font-size: 12.5px; text-align: left;
+    cursor: pointer; white-space: normal;
+  }
+  .settings-popover .settings-row:hover,
+  .settings-popover .settings-row[aria-expanded="true"] { background: var(--accent-bg-soft); }
+  .settings-row-label { font-weight: 600; flex-shrink: 0; }
+  .settings-row-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
+  .settings-popover .sync-status-text { display: inline; color: #777; font-size: 11px; white-space: nowrap; }
+  .settings-popover .sync-status-dot { flex: 0 0 8px; }
+  .settings-chevron { color: #999; line-height: 1; font-size: 19px; }
+  .settings-row[aria-expanded="true"] .settings-chevron { transform: rotate(90deg); }
+  .settings-color-preview { display: block; width: 19px; height: 19px; border-radius: 50%; border: 1px solid #0002; background: #7c4dcc; }
+  #settingsIconPreview { font-size: 19px; line-height: 1; }
+  #settingsPopover .settings-row.weekend-toggle-btn.on { background: #fff; color: #333; }
+  #settingsPopover .settings-row.weekend-toggle-btn.on:hover { background: var(--accent-bg-soft); }
+  .settings-popover #weekendToggleState {
+    min-width: 36px; text-align: center; padding: 4px 7px; border-radius: 12px;
+    background: #eee; color: #777; font-size: 10px;
+  }
+  .settings-popover .weekend-toggle-btn.on #weekendToggleState { background: var(--accent-bg); color: var(--accent-dark); }
+  .settings-popover :is(.sync-popover, .theme-popover) {
+    position: static; inset: auto; transform: none; width: 100%; max-height: none;
+    overflow: visible; box-shadow: none; border: 0; background: var(--accent-bg-soft);
+    border-radius: 7px; margin: 0 0 6px; padding: 12px;
+  }
+  .settings-popover .theme-swatch-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); justify-items: center; gap: 9px; }
+  .settings-popover .icon-swatch-grid { max-height: 185px; overflow-y: auto; }
+  .settings-popover .theme-swatch, .settings-popover .icon-swatch { width: 30px; height: 30px; }
+  @media (max-width: 768px) {
+    .topbar .right-block > .bell-btn { margin-left: auto; }
+    .settings-popover { right: 12px; }
+    .settings-popover .settings-row { min-height: 46px; }
+  }
 </style>
 </head>
 <body>
@@ -1557,10 +1605,16 @@
     </div>
     <div class="right-block">
       <button class="sync-status-btn pending-btn" id="pendingBtn" type="button" aria-expanded="false" title="나중에 할 업무 체크리스트">Pending (0)</button>
-      <div class="sync-wrap">
-        <button class="sync-status-btn" id="syncStatusBtn" type="button" aria-expanded="false" title="동기화 상태와 데이터 백업">
-          <span class="sync-status-dot" aria-hidden="true"></span>
-          <span class="sync-status-text" id="syncStatusText">연결 준비</span>
+      <button class="bell-btn" id="bellBtn" type="button" aria-label="리마인드 알림">🔔<span class="bell-dot" id="bellDot"></span></button>
+      <button class="theme-btn settings-gear-btn" id="settingsBtn" type="button" aria-label="설정" title="설정" aria-expanded="false" aria-controls="settingsPopover">⚙️</button>
+    </div>
+
+    <div class="settings-popover" id="settingsPopover" role="region" aria-label="설정" hidden>
+      <h3>설정</h3>
+      <div class="settings-section sync-wrap">
+        <button class="sync-status-btn settings-row" id="syncStatusBtn" type="button" aria-expanded="false" aria-controls="syncPopover" title="동기화 상태와 데이터 백업">
+          <span class="settings-row-label">동기화</span>
+          <span class="settings-row-value"><span class="sync-status-dot" aria-hidden="true"></span><span class="sync-status-text" id="syncStatusText">연결 준비</span><span class="settings-chevron" aria-hidden="true">›</span></span>
         </button>
         <div class="sync-popover" id="syncPopover">
           <h3>PC · 모바일 동기화</h3>
@@ -1582,24 +1636,27 @@
           <input type="file" id="importDataInput" accept="application/json,.json" hidden>
         </div>
       </div>
-      <button class="weekend-toggle-btn on" id="weekendToggleBtn" type="button" aria-pressed="true" title="데일리/위클리 주말 표시 전환">
-        <span>주말</span><strong id="weekendToggleState">ON</strong>
-      </button>
-      <div class="theme-wrap">
-        <button class="theme-btn" id="iconBtn" title="파일 아이콘 변경">📙</button>
-        <div class="mini-cal-popover theme-popover" id="iconPopover">
-          <h3>파일 아이콘</h3>
-          <div class="theme-swatch-grid icon-swatch-grid" id="iconSwatchGrid"></div>
-        </div>
+      <div class="settings-section">
+        <button class="weekend-toggle-btn on settings-row" id="weekendToggleBtn" type="button" aria-pressed="true" title="데일리/위클리 주말 표시 전환">
+          <span class="settings-row-label">주말 표시</span><strong id="weekendToggleState">ON</strong>
+        </button>
       </div>
-      <div class="theme-wrap">
-        <button class="theme-btn" id="themeBtn" title="테마 색상 변경">🎨</button>
+      <div class="settings-section theme-wrap">
+        <button class="theme-btn settings-row" id="themeBtn" type="button" title="테마 색상 변경" aria-expanded="false" aria-controls="themePopover">
+          <span class="settings-row-label">색상</span><span class="settings-row-value"><span class="settings-color-preview" id="settingsThemePreview" aria-hidden="true"></span><span class="settings-chevron" aria-hidden="true">›</span></span>
+        </button>
         <div class="mini-cal-popover theme-popover" id="themePopover">
-          <h3>테마 색상</h3>
           <div class="theme-swatch-grid" id="themeSwatchGrid"></div>
         </div>
       </div>
-      <button class="bell-btn" id="bellBtn">🔔<span class="bell-dot" id="bellDot"></span></button>
+      <div class="settings-section theme-wrap">
+        <button class="theme-btn settings-row" id="iconBtn" type="button" title="파일 아이콘 변경" aria-expanded="false" aria-controls="iconPopover">
+          <span class="settings-row-label">아이콘</span><span class="settings-row-value"><span id="settingsIconPreview" aria-hidden="true">📙</span><span class="settings-chevron" aria-hidden="true">›</span></span>
+        </button>
+        <div class="mini-cal-popover theme-popover" id="iconPopover">
+          <div class="theme-swatch-grid icon-swatch-grid" id="iconSwatchGrid"></div>
+        </div>
+      </div>
     </div>
 
     <div class="header-graphic-widget" id="headerGraphicWidget">
@@ -3482,6 +3539,8 @@ const userTag = document.getElementById('userTag');
 const switchUserLink = document.getElementById('switchUserLink');
 const syncStatusBtn = document.getElementById('syncStatusBtn');
 const syncPopover = document.getElementById('syncPopover');
+const settingsBtn = document.getElementById('settingsBtn');
+const settingsPopover = document.getElementById('settingsPopover');
 const exportDataBtn = document.getElementById('exportDataBtn');
 const exportTxtBtn = document.getElementById('exportTxtBtn');
 const txtExportYear = document.getElementById('txtExportYear');
@@ -3518,6 +3577,7 @@ function enterDashboard(name) {
   weeklyInput.value = '';
   calEventInput.value = '';
   closeSearch();
+  closeSettingsMenu();
   bellPopover.classList.remove('open');
   weekArchiveOverlay.classList.remove('open');
   calEventForm.hidden = true;
@@ -3650,7 +3710,7 @@ switchUserLink.addEventListener('click', async () => {
   focusInputOnDesktop(userIdInput);
   sideMemoTab.style.display = 'none';
   sideMemoPanel.classList.remove('open');
-  syncPopover.classList.remove('open');
+  closeSettingsMenu();
   pendingPanel.classList.remove('open');
   pendingBtn.setAttribute('aria-expanded', 'false');
   pendingItems = [];
@@ -3662,19 +3722,59 @@ switchUserLink.addEventListener('click', async () => {
     navigator.onLine ? '로그인하면 PC와 모바일 동기화가 시작됩니다.' : '인터넷 연결을 확인해 주세요.');
 });
 
-syncStatusBtn.addEventListener('click', (event) => {
-  event.stopPropagation();
-  const open = syncPopover.classList.toggle('open');
-  syncStatusBtn.setAttribute('aria-expanded', String(open));
+// 설정 하위 메뉴는 한 번에 하나만 펼치고 바깥 클릭/Esc로 함께 닫는다.
+function closeSettingsSections() {
+  settingsPopover.querySelectorAll('.sync-popover.open, .theme-popover.open').forEach(p => p.classList.remove('open'));
+  settingsPopover.querySelectorAll('button[aria-expanded="true"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+}
+function closeSettingsMenu() {
+  settingsPopover.hidden = true;
+  settingsBtn.setAttribute('aria-expanded', 'false');
+  closeSettingsSections();
+}
+function positionSettingsMenu() {
+  if (settingsPopover.hidden) return;
+  const anchor = settingsBtn.getBoundingClientRect();
+  const top = anchor.bottom + 7;
+  const width = settingsPopover.offsetWidth;
+  const right = Math.max(12, Math.min(window.innerWidth - anchor.right, window.innerWidth - width - 12));
+  settingsPopover.style.top = top + 'px';
+  settingsPopover.style.right = right + 'px';
+  settingsPopover.style.maxHeight = Math.max(90, window.innerHeight - top - 12) + 'px';
+}
+function toggleSettingsSection(panel, button) {
+  const open = !panel.classList.contains('open');
+  closeSettingsSections();
   if (open) {
+    panel.classList.add('open');
+    button.setAttribute('aria-expanded', 'true');
+  }
+  positionSettingsMenu();
+  return open;
+}
+settingsBtn.addEventListener('click', event => {
+  event.stopPropagation();
+  if (!settingsPopover.hidden) { closeSettingsMenu(); return; }
+  bellPopover.classList.remove('open');
+  closeHeaderGraphicMenu();
+  if (!searchPopover.hidden || searchInput.value || searchDebounce) closeSearch(true);
+  pendingPanel.classList.remove('open');
+  pendingBtn.setAttribute('aria-expanded', 'false');
+  document.querySelectorAll('.mini-cal-popover.open').forEach(popover => popover.classList.remove('open'));
+  closeSettingsSections();
+  settingsPopover.hidden = false;
+  settingsBtn.setAttribute('aria-expanded', 'true');
+  positionSettingsMenu();
+});
+document.addEventListener('pointerdown', event => {
+  if (!settingsPopover.hidden && !settingsPopover.contains(event.target) && !settingsBtn.contains(event.target)) closeSettingsMenu();
+});
+window.addEventListener('resize', positionSettingsMenu);
+syncStatusBtn.addEventListener('click', event => {
+  event.stopPropagation();
+  if (toggleSettingsSection(syncPopover, syncStatusBtn)) {
     refreshTxtExportYears();
     txtExportStatus.textContent = '';
-  }
-});
-document.addEventListener('click', event => {
-  if (!event.target.closest('.sync-wrap')) {
-    syncPopover.classList.remove('open');
-    syncStatusBtn.setAttribute('aria-expanded', 'false');
   }
 });
 
@@ -4653,7 +4753,7 @@ function renderMiniCal(pop) {
 }
 
 document.addEventListener('click', (e) => {
-  if (!e.target.closest('.move-week-wrap') && !e.target.closest('.label-cal-wrap') && !e.target.closest('.theme-wrap')) {
+  if (!e.target.closest('.move-week-wrap') && !e.target.closest('.label-cal-wrap') && !e.target.closest('.theme-wrap') && !e.target.closest('#settingsPopover')) {
     document.querySelectorAll('.mini-cal-popover.open').forEach(p => p.classList.remove('open'));
   }
 });
@@ -4755,6 +4855,7 @@ themeSwatchGrid.innerHTML = THEME_PRESETS.map(t =>
 ).join('');
 
 function markActiveSwatch(accentHex) {
+  document.getElementById('settingsThemePreview').style.background = accentHex;
   themeSwatchGrid.querySelectorAll('.theme-swatch').forEach(sw => {
     sw.classList.toggle('active', sw.dataset.accent === accentHex);
   });
@@ -4774,20 +4875,9 @@ themeSwatchGrid.querySelectorAll('.theme-swatch').forEach(sw => {
   });
 });
 
-function positionMobileThemePopover(popover, button) {
-  if (window.matchMedia('(max-width: 768px)').matches) {
-    const top = Math.max(8, Math.min(button.getBoundingClientRect().bottom + 8, window.innerHeight - 180));
-    popover.style.top = top + 'px';
-  } else {
-    popover.style.removeProperty('top');
-  }
-}
-
-themeBtn.addEventListener('click', (e) => {
+themeBtn.addEventListener('click', e => {
   e.stopPropagation();
-  document.querySelectorAll('.mini-cal-popover.open').forEach(p => { if (p !== themePopover) p.classList.remove('open'); });
-  positionMobileThemePopover(themePopover, themeBtn);
-  themePopover.classList.toggle('open');
+  toggleSettingsSection(themePopover, themeBtn);
 });
 
 // 로그인한 사번별로 테마를 따로 저장한다. 고른 적이 없으면 기본값(보라색)을 그대로 유지한다.
@@ -4836,6 +4926,7 @@ iconSwatchGrid.innerHTML = ICON_PRESETS.map(emoji =>
 ).join('');
 
 function markActiveIcon(emoji) {
+  document.getElementById('settingsIconPreview').textContent = emoji;
   iconSwatchGrid.querySelectorAll('.icon-swatch').forEach(sw => {
     sw.classList.toggle('active', sw.dataset.emoji === emoji);
   });
@@ -4854,11 +4945,9 @@ iconSwatchGrid.querySelectorAll('.icon-swatch').forEach(sw => {
   });
 });
 
-iconBtn.addEventListener('click', (e) => {
+iconBtn.addEventListener('click', e => {
   e.stopPropagation();
-  document.querySelectorAll('.mini-cal-popover.open').forEach(p => { if (p !== iconPopover) p.classList.remove('open'); });
-  positionMobileThemePopover(iconPopover, iconBtn);
-  iconPopover.classList.toggle('open');
+  toggleSettingsSection(iconPopover, iconBtn);
 });
 
 // 로그인한 사번별로 아이콘을 따로 저장한다. 고른 적이 없으면 기본 아이콘(📙)을 유지한다.
@@ -6671,8 +6760,7 @@ document.addEventListener('keydown', (e) => {
 
   bellPopover.classList.remove('open');
 
-  syncPopover.classList.remove('open');
-  syncStatusBtn.setAttribute('aria-expanded', 'false');
+  closeSettingsMenu();
 
   pendingPanel.classList.remove('open');
   pendingBtn.setAttribute('aria-expanded', 'false');

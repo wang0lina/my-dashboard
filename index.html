@@ -1517,7 +1517,7 @@
         <span>주말</span><strong id="weekendToggleState">ON</strong>
       </button>
       <div class="theme-wrap">
-        <button class="theme-btn" id="iconBtn" title="파일 아이콘 변경">📄</button>
+        <button class="theme-btn" id="iconBtn" title="파일 아이콘 변경">📙</button>
         <div class="mini-cal-popover theme-popover" id="iconPopover">
           <h3>파일 아이콘</h3>
           <div class="theme-swatch-grid icon-swatch-grid" id="iconSwatchGrid"></div>
@@ -2123,7 +2123,7 @@ function emptyCloudSnapshot() {
     monthly: {},
     reminders: {},
     notes: { daily: {}, weekly: {} },
-    settings: { sideMemoList: [], includeWeekends: true, theme: '#7c4dcc,#63399f', icon: '📄' }
+    settings: { sideMemoList: [], includeWeekends: true, theme: '#7c4dcc,#63399f', icon: '📙' }
   };
 }
 
@@ -2137,8 +2137,8 @@ function currentCloudSnapshot() {
     ? (localStorage.getItem(themeStorageKey(currentUser)) || '#7c4dcc,#63399f')
     : '#7c4dcc,#63399f';
   const icon = currentUser
-    ? (localStorage.getItem(iconStorageKey(currentUser)) || '📄')
-    : '📄';
+    ? (localStorage.getItem(iconStorageKey(currentUser)) || '📙')
+    : '📙';
 
   return {
     daily: compactArrayMap(state.daily, 'daily'),
@@ -2639,7 +2639,7 @@ function applyCloudSnapshot(snapshotValue) {
     includeWeekends = snapshot.settings.includeWeekends !== false;
     localStorage.setItem(weekendStorageKey(currentUser), includeWeekends ? 'on' : 'off');
     localStorage.setItem(themeStorageKey(currentUser), snapshot.settings.theme || '#7c4dcc,#63399f');
-    localStorage.setItem(iconStorageKey(currentUser), snapshot.settings.icon || '📄');
+    localStorage.setItem(iconStorageKey(currentUser), snapshot.settings.icon || '📙');
     loadThemeForUser(currentUser);
     loadIconForUser(currentUser);
     dailyCursor = visibleDailyDate(dailyCursor);
@@ -3519,7 +3519,7 @@ importDataInput.addEventListener('change', async () => {
         sideMemo: source.sideMemo || '',
         includeWeekends,
         theme: localStorage.getItem(themeStorageKey(currentUser)) || '#7c4dcc,#63399f',
-        icon: localStorage.getItem(iconStorageKey(currentUser)) || '📄'
+        icon: localStorage.getItem(iconStorageKey(currentUser)) || '📙'
       }
     });
     const ownerText = parsed.user && parsed.user !== currentUser ? `\n백업 계정: ${parsed.user}` : '';
@@ -3538,7 +3538,7 @@ importDataInput.addEventListener('change', async () => {
     includeWeekends = imported.settings.includeWeekends !== false;
     localStorage.setItem(weekendStorageKey(currentUser), includeWeekends ? 'on' : 'off');
     localStorage.setItem(themeStorageKey(currentUser), imported.settings.theme || '#7c4dcc,#63399f');
-    localStorage.setItem(iconStorageKey(currentUser), imported.settings.icon || '📄');
+    localStorage.setItem(iconStorageKey(currentUser), imported.settings.icon || '📙');
     loadThemeForUser(currentUser);
     loadIconForUser(currentUser);
     updateWeekendToggle();
@@ -4404,14 +4404,14 @@ function loadThemeForUser(userId) {
 
 // ---------------- 파일 아이콘(favicon) 변경: 이모지를 캔버스에 그려 아이콘으로 사용 ----------------
 const ICON_PRESETS = [
-  '📄', '🎶', '📌', '📅', '⭐', '🚀', '🔥', '🌱', '☕', '🐱',
+  '📙', '📄', '🎶', '📌', '📅', '⭐', '🚀', '🔥', '🌱', '☕', '🐱',
   '📝', '✅', '📊', '💼', '🎯', '⏰', '💡', '📚', '🗂️', '📆',
   '🌟', '🎨', '🍀', '🐶', '🐰', '🦊', '🐼', '🌈', '⚡', '🎵',
   '☀️', '🌙', '❄️', '🍎', '🍊', '🌸', '🍁', '🎈', '🏆', '💎',
   '🦕', '🦖', '😶‍🌫️', '🫥', '🤖', '👨‍🎓', '🏋️‍♂️', '🪛', '⚙️', '🩻',
   '🧰', '📈', '📎', '🛸', '🪐', '🌌', '🌠'
 ];
-const DEFAULT_ICON = '📄';
+const DEFAULT_ICON = '📙';
 function iconStorageKey(userId) { return userScopedKey('dashboardIcon:', userId); }
 
 function applyFavicon(emoji) {
@@ -4460,7 +4460,7 @@ iconBtn.addEventListener('click', (e) => {
   iconPopover.classList.toggle('open');
 });
 
-// 로그인한 사번별로 아이콘을 따로 저장한다. 고른 적이 없으면 기본 아이콘(📄)을 유지한다.
+// 로그인한 사번별로 아이콘을 따로 저장한다. 고른 적이 없으면 기본 아이콘(📙)을 유지한다.
 function loadIconForUser(userId) {
   const saved = localStorage.getItem(iconStorageKey(userId));
   const emoji = saved || DEFAULT_ICON;

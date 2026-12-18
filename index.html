@@ -6822,6 +6822,7 @@ function renderAll() {
 const desktopToolbarMedia = window.matchMedia('(min-width: 769px)');
 const toolbarElement = document.querySelector('.topbar');
 const toolbarActions = toolbarElement.querySelector('.right-block');
+const mobileSearchPlaceholder = searchInput.placeholder;
 function positionDesktopToolbarPopup(popup, button) {
   if (!desktopToolbarMedia.matches || !popup.offsetWidth) return;
   const anchor = button.getBoundingClientRect();
@@ -6839,9 +6840,11 @@ function arrangeToolbarForViewport() {
   if (desktopToolbarMedia.matches) {
     toolbarActions.after(searchWrap);
     toolbarActions.append(settingsBtn, bellBtn, pendingBtn);
+    searchInput.placeholder = '🔍 업무 검색';
   } else {
     toolbarActions.before(searchWrap);
     toolbarActions.append(pendingBtn, bellBtn, settingsBtn);
+    searchInput.placeholder = mobileSearchPlaceholder;
   }
   positionSettingsMenu();
   positionDesktopToolbarPopups();

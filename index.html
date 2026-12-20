@@ -1022,6 +1022,11 @@
     -webkit-user-select: none;
     -webkit-touch-callout: none;
   }
+  /* 모바일 브라우저/WebView의 네이티브 스크롤이 드래그 포인터를 가로채지 않게 한다.
+     짧은 세로 스와이프는 JS가 목록을 스크롤하고, 길게 누른 뒤에는 순서를 변경한다. */
+  .task-list.task-reorder-enabled :is(.task-item, .weekly-item) .txt {
+    touch-action: none;
+  }
   .task-reorder-in-progress, .task-reorder-in-progress :is(.task-item, .weekly-item) .txt {
     cursor: grabbing;
   }
@@ -1029,7 +1034,7 @@
   .task-reorder-dragging {
     background: var(--accent-bg);
     border-radius: 6px;
-    box-shadow: inset 0 0 0 1px var(--accent-border);
+    box-shadow: inset 0 0 0 2px var(--accent);
   }
 
   .task-item {
@@ -4551,7 +4556,7 @@ function withAppendedTaskOrder(items, task) {
 }
 let taskReorder = null;
 let taskReorderSuppressClick = null;
-const taskReorderLongPressMs = 420;
+const taskReorderLongPressMs = 380;
 const taskReorderControlSelector = 'input,textarea,button,select,a,[contenteditable],.star-btn,.edit-btn,.del-btn,.subnote-add-btn,.subnote-list,.subnote-input-row,.edit-input-row,.move-week-wrap,.subnote-edit-row';
 function taskReorderRows(list) {
   return Array.from(list.children).filter(row => row.hasAttribute('data-reorder-id'));
@@ -4562,18 +4567,22 @@ function taskReorderRowAt(list, target) {
   if (!row || row.parentElement !== list || taskReorderRows(list).length < 2) return null;
   return row;
 }
-function beginTaskReorder(list, kind, row, x, y, touchId = null) {
+function beginTaskReorder(list, kind, row, event) {
   if (taskReorder) return;
   const rows = taskReorderRows(list);
+  const { clientX: x, clientY: y, pointerId, pointerType } = event;
+  const touch = pointerType === 'touch' || pointerType === 'pen';
   taskReorder = {
-    list, kind, row, rows, startX: x, startY: y, x, y, touchId,
+    list, kind, row, rows, startX: x, startY: y, x, y, pointerId, touch,
     key: fmt(kind === 'daily' ? dailyCursor : weekCursor),
-    user: currentUser, active: false, timer: null, frame: null
+    user: currentUser, active: false, scrolling: false, timer: null, frame: null
   };
-  if (touchId !== null) {
+  // 이동하는 행 대신 고정된 리스트에서 포인터를 계속 받는다. 행을 재배치해도 캡처가 끊기지 않는다.
+  try { list.setPointerCapture(pointerId); } catch (_) {}
+  if (touch) {
     const drag = taskReorder;
     drag.timer = setTimeout(() => {
-      if (taskReorder === drag) activateTaskReorder(drag);
+      if (taskReorder === drag && !drag.scrolling) activateTaskReorder(drag);
     }, taskReorderLongPressMs);
   }
 }
@@ -4588,7 +4597,7 @@ function activateTaskReorder(drag) {
   drag.list.classList.add('task-reorder-active');
   drag.row.classList.add('task-reorder-dragging');
   document.body.classList.add('task-reorder-in-progress');
-  if (drag.touchId !== null && navigator.vibrate) {
+  if (drag.touch && navigator.vibrate) {
     try { navigator.vibrate(20); } catch (_) {}
   }
   const scrollLoop = () => {
@@ -4628,6 +4637,12 @@ function finishTaskReorder(commit) {
   taskReorder = null;
   clearTimeout(drag.timer);
   if (drag.frame !== null) cancelAnimationFrame(drag.frame);
+  try {
+    if (drag.list.hasPointerCapture(drag.pointerId)) drag.list.releasePointerCapture(drag.pointerId);
+  } catch (_) {}
+  if (drag.scrolling) {
+    taskReorderSuppressClick = { until: Date.now() + 450, x: drag.x, y: drag.y };
+  }
   if (!drag.active) return;
   drag.list.classList.remove('task-reorder-active');
   drag.row.classList.remove('task-reorder-dragging');
@@ -4662,68 +4677,76 @@ function cancelTaskReorderForList(list) {
   if (taskReorder && taskReorder.list === list) finishTaskReorder(false);
 }
 function setupTaskReorder(list, kind) {
-  list.addEventListener('mousedown', event => {
-    if (event.button !== 0 || taskReorder) return;
+  list.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || taskReorder) return;
     const row = taskReorderRowAt(list, event.target);
     if (!row) return;
+    // 터치는 touch-action을 지정한 업무 제목 영역에서만 직접 처리한다.
+    // 체크박스/별표/수정/삭제/메모 및 나머지 공간은 기존 터치 동작을 유지한다.
+    if (event.pointerType !== 'mouse' && !event.target.closest('.txt')) return;
     event.preventDefault();
-    beginTaskReorder(list, kind, row, event.clientX, event.clientY);
-  });
-  list.addEventListener('touchstart', event => {
-    if (event.touches.length !== 1) { finishTaskReorder(false); return; }
-    const row = taskReorderRowAt(list, event.target);
-    if (!row || taskReorder) return;
-    const touch = event.changedTouches[0];
-    beginTaskReorder(list, kind, row, touch.clientX, touch.clientY, touch.identifier);
-  }, { passive: true });
+    beginTaskReorder(list, kind, row, event);
+  }, { passive: false });
   list.addEventListener('contextmenu', event => {
     if (taskReorder && taskReorder.list === list) event.preventDefault();
+    else if (event.target.closest('.txt') && list.classList.contains('task-reorder-enabled')
+      && (event.pointerType === 'touch' || window.matchMedia('(pointer: coarse)').matches)) event.preventDefault();
+  });
+  list.addEventListener('lostpointercapture', event => {
+    if (taskReorder && taskReorder.pointerId === event.pointerId) finishTaskReorder(false);
   });
 }
-document.addEventListener('mousemove', event => {
-  const drag = taskReorder;
-  if (!drag || drag.touchId !== null) return;
-  if ((event.buttons & 1) === 0) { finishTaskReorder(false); return; }
-  if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 5) activateTaskReorder(drag);
-  if (taskReorder === drag && drag.active) {
-    event.preventDefault();
-    moveTaskReorder(drag, event.clientX, event.clientY);
+function scrollTaskReorder(drag, x, y) {
+  // 길게 누르기 전 바로 위아래로 움직이는 건 일반 목록 스크롤이다.
+  const dy = drag.y - y;
+  const previous = drag.list.scrollTop;
+  drag.list.scrollTop += dy;
+  const unused = dy - (drag.list.scrollTop - previous);
+  if (Math.abs(unused) > 0.5) {
+    const main = drag.list.closest('.split-main');
+    if (main) main.scrollTop += unused;
   }
-}, true);
-document.addEventListener('mouseup', event => {
+  drag.x = x;
+  drag.y = y;
+}
+document.addEventListener('pointermove', event => {
   const drag = taskReorder;
-  if (!drag || drag.touchId !== null || event.button !== 0) return;
-  if (drag.active) {
-    moveTaskReorder(drag, event.clientX, event.clientY);
-    event.preventDefault();
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  const x = event.clientX, y = event.clientY;
+  if (!drag.touch && (event.buttons & 1) === 0) { finishTaskReorder(false); return; }
+  if (!drag.active && !drag.scrolling) {
+    const distance = Math.hypot(x - drag.startX, y - drag.startY);
+    if (drag.touch) {
+      // 약간 흔들리는 손가락은 길게 누르기로 인정한다.
+      if (distance > 13) {
+        clearTimeout(drag.timer);
+        drag.scrolling = true;
+      }
+    } else if (distance >= 5) activateTaskReorder(drag);
   }
-  finishTaskReorder(true);
-}, true);
-document.addEventListener('touchmove', event => {
-  const drag = taskReorder;
-  if (!drag || drag.touchId === null) return;
-  const touch = Array.from(event.touches).find(t => t.identifier === drag.touchId);
-  if (!touch || event.touches.length !== 1) { finishTaskReorder(false); return; }
-  if (!drag.active) {
-    // 길게 누르기 전에 스크롤하면 드래그를 시작하지 않는다.
-    if (Math.hypot(touch.clientX - drag.startX, touch.clientY - drag.startY) > 9) finishTaskReorder(false);
-    return;
-  }
-  if (event.cancelable) event.preventDefault();
-  moveTaskReorder(drag, touch.clientX, touch.clientY);
-}, { capture: true, passive: false });
-document.addEventListener('touchend', event => {
-  const drag = taskReorder;
-  if (!drag || drag.touchId === null) return;
-  const touch = Array.from(event.changedTouches).find(t => t.identifier === drag.touchId);
-  if (!touch) return;
+  if (taskReorder !== drag) return;
   if (drag.active) {
     if (event.cancelable) event.preventDefault();
-    moveTaskReorder(drag, touch.clientX, touch.clientY);
+    moveTaskReorder(drag, x, y);
+  } else if (drag.scrolling) {
+    if (event.cancelable) event.preventDefault();
+    scrollTaskReorder(drag, x, y);
+  }
+}, { capture: true, passive: false });
+document.addEventListener('pointerup', event => {
+  const drag = taskReorder;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (drag.active) {
+    moveTaskReorder(drag, event.clientX, event.clientY);
+    if (event.cancelable) event.preventDefault();
+  } else if (drag.scrolling && event.cancelable) {
+    event.preventDefault();
   }
   finishTaskReorder(true);
 }, { capture: true, passive: false });
-document.addEventListener('touchcancel', () => finishTaskReorder(false), true);
+document.addEventListener('pointercancel', event => {
+  if (taskReorder && taskReorder.pointerId === event.pointerId) finishTaskReorder(false);
+}, true);
 // 새로 시작한 실제 터치는 이전 드래그의 합성 클릭이 아니므로 차단하지 않는다.
 document.addEventListener('pointerdown', () => {
   if (!taskReorder) taskReorderSuppressClick = null;
@@ -4788,6 +4811,7 @@ function renderDaily() {
 
   const items = state.daily[key] || [];
   const sortedItems = sortedDashboardTasks(items);
+  dailyList.classList.toggle('task-reorder-enabled', sortedItems.length > 1);
   dailyList.innerHTML = sortedItems.length
     ? sortedItems.map(t => {
         const subnotes = t.subnotes || [];
@@ -5060,6 +5084,7 @@ function renderWeekly() {
 
   const rawItems = state.weekly[key] || [];
   const items = sortedDashboardTasks(rawItems);
+  weeklyList.classList.toggle('task-reorder-enabled', items.length > 1);
   weeklyList.innerHTML = items.length
     ? items.map(w => {
         const subnotes = w.subnotes || [];

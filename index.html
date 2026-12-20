@@ -70,6 +70,15 @@
     box-shadow: -2px 0 8px rgba(0,0,0,0.12);
   }
   #sideMemoTab:hover { background: var(--accent-dark); }
+  #mobileMemoBtn { display: none; }
+  #mobileMemoBtn[aria-expanded="true"] { border-color: var(--accent-border); background: var(--accent-bg); }
+  /* 투명한 닫기 영역: 바깥 터치가 업무 삭제 버튼 등에 전달되지 않도록 한다. */
+  #sideMemoDismiss {
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+    background: transparent;
+  }
   #sideMemoPanel {
     position: fixed;
     top: 0;
@@ -1456,15 +1465,8 @@
     .login-card input, textarea, select { font-size: 16px; }
     .login-card { padding: 28px 22px; }
     .login-card button { min-height: 44px; }
-    #sideMemoTab {
-      width: 22px;
-      min-width: 0;
-      min-height: 44px;
-      padding: 9px 3px;
-      font-size: 11px;
-      line-height: 1.1;
-      border-radius: 6px 0 0 6px;
-    }
+    #sideMemoTab { display: none !important; }
+    #mobileMemoBtn { display: flex; }
   }
   /* 딸기우유 핑크: 파스텔 버튼에는 진한 로즈 글씨를 사용해 가독성을 유지한다. */
   :root.strawberry-pink-theme :is(
@@ -1705,6 +1707,7 @@
       <button class="sync-status-btn pending-btn" id="pendingBtn" type="button" aria-expanded="false" title="나중에 할 업무 체크리스트">Pending (0)</button>
       <button class="bell-btn" id="bellBtn" type="button" aria-label="리마인드 알림">🔔<span class="bell-dot" id="bellDot"></span></button>
       <button class="theme-btn settings-gear-btn" id="settingsBtn" type="button" aria-label="설정" title="설정" aria-expanded="false" aria-controls="settingsPopover">⚙️</button>
+      <button class="theme-btn" id="mobileMemoBtn" type="button" aria-label="메모장" title="메모장" aria-expanded="false" aria-controls="sideMemoPanel">📝</button>
     </div>
 
     <div class="settings-popover" id="settingsPopover" role="region" aria-label="설정" hidden>
@@ -1916,7 +1919,8 @@
   <ul class="pending-list" id="pendingList"></ul>
   <div class="pending-feedback" id="pendingFeedback" role="status" aria-live="polite"></div>
 </div>
-<button id="sideMemoTab" style="display:none">MEMO</button>
+<div id="sideMemoDismiss" aria-hidden="true" hidden></div>
+<button id="sideMemoTab" type="button" aria-label="메모장" aria-expanded="false" aria-controls="sideMemoPanel" style="display:none">MEMO</button>
 <div id="sideMemoPanel">
   <div class="side-memo-header">
     <h3>메모장</h3>
@@ -3992,7 +3996,7 @@ switchUserLink.addEventListener('click', async () => {
   clearLoginPin();
   focusInputOnDesktop(userIdInput);
   sideMemoTab.style.display = 'none';
-  sideMemoPanel.classList.remove('open');
+  setSideMemoOpen(false);
   closeSettingsMenu();
   pendingPanel.classList.remove('open');
   pendingBtn.setAttribute('aria-expanded', 'false');
@@ -5916,17 +5920,40 @@ pendingList.addEventListener('keydown', (e) => {
 // ---------------- 오른쪽 슬라이딩 메모장 (날짜/주와 무관한 자유 메모 목록) ----------------
 // 제목을 클릭하면 하위 본문 칸이 펼쳐지고 닫히는 아코디언 리스트다.
 const sideMemoTab = document.getElementById('sideMemoTab');
+const mobileMemoBtn = document.getElementById('mobileMemoBtn');
+const sideMemoDismiss = document.getElementById('sideMemoDismiss');
 const sideMemoPanel = document.getElementById('sideMemoPanel');
 const sideMemoCloseBtn = document.getElementById('sideMemoCloseBtn');
 const sideMemoAddBtn = document.getElementById('sideMemoAddBtn');
 const sideMemoListEl = document.getElementById('sideMemoList');
 
-sideMemoTab.addEventListener('click', () => {
-  sideMemoPanel.classList.toggle('open');
-});
-sideMemoCloseBtn.addEventListener('click', () => {
-  sideMemoPanel.classList.remove('open');
-});
+function setSideMemoOpen(open) {
+  if (!open && sideMemoPanel.contains(document.activeElement)) {
+    document.activeElement.blur();
+  }
+  sideMemoPanel.classList.toggle('open', open);
+  sideMemoDismiss.hidden = !open;
+  sideMemoTab.setAttribute('aria-expanded', String(open));
+  mobileMemoBtn.setAttribute('aria-expanded', String(open));
+}
+function toggleSideMemoPanel() {
+  setSideMemoOpen(!sideMemoPanel.classList.contains('open'));
+}
+sideMemoTab.addEventListener('click', toggleSideMemoPanel);
+mobileMemoBtn.addEventListener('click', toggleSideMemoPanel);
+sideMemoCloseBtn.addEventListener('click', () => setSideMemoOpen(false));
+
+// PC·모바일 공통: 메모장이나 메모 버튼 이외의 클릭은 닫기만 하고,
+// 밑에 있는 업무 삭제 등 다른 동작으로 전달하지 않는다.
+document.addEventListener('click', event => {
+  if (!sideMemoPanel.classList.contains('open')) return;
+  if (sideMemoPanel.contains(event.target) ||
+      sideMemoTab.contains(event.target) ||
+      mobileMemoBtn.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  setSideMemoOpen(false);
+}, true);
 
 let lastSideMemoSignature = null;
 
@@ -7103,11 +7130,11 @@ function positionDesktopToolbarPopups() {
 function arrangeToolbarForViewport() {
   if (desktopToolbarMedia.matches) {
     toolbarActions.after(searchWrap);
-    toolbarActions.append(settingsBtn, bellBtn, pendingBtn);
+    toolbarActions.append(settingsBtn, bellBtn, pendingBtn, mobileMemoBtn);
     searchInput.placeholder = '🔍 업무 검색';
   } else {
     toolbarActions.before(searchWrap);
-    toolbarActions.append(pendingBtn, bellBtn, settingsBtn);
+    toolbarActions.append(pendingBtn, bellBtn, settingsBtn, mobileMemoBtn);
     searchInput.placeholder = mobileSearchPlaceholder;
   }
   positionSettingsMenu();

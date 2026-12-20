@@ -1016,7 +1016,7 @@
     cursor: pointer;
   }
   .task-list { flex: 1; overflow-y: auto; }
-  :is(.task-item, .weekly-item) .txt {
+  :is(.task-item, .weekly-item).task-reorderable .txt {
     cursor: grab;
     user-select: none;
     -webkit-user-select: none;
@@ -1024,7 +1024,7 @@
   }
   /* 모바일 브라우저/WebView의 네이티브 스크롤이 드래그 포인터를 가로채지 않게 한다.
      짧은 세로 스와이프는 JS가 목록을 스크롤하고, 길게 누른 뒤에는 순서를 변경한다. */
-  .task-list.task-reorder-enabled :is(.task-item, .weekly-item) .txt {
+  .task-list.task-reorder-enabled :is(.task-item, .weekly-item).task-reorderable .txt {
     touch-action: none;
   }
   .task-reorder-in-progress, .task-reorder-in-progress :is(.task-item, .weekly-item) .txt {
@@ -4533,16 +4533,24 @@ function updateBellDot() {
 }
 
 // ---------------- Daily / Weekly 업무 순서 변경 ----------------
-// 직접 정렬한 목록만 수동 순서로 전환한다. 이전 목록의 별표/완료 자동 정렬은 그대로 둔다.
+// 중요 업무는 항상 먼저 표시하고 수동 순서는 중요/일반 그룹 내부에서만 적용한다.
 function hasTaskOrder(task) {
   return Number.isSafeInteger(task.manualOrder) && task.manualOrder >= 0;
 }
+function taskPriorityGroup(task) {
+  return task.important ? 'starred' : 'normal';
+}
+function taskPriorityGroupCounts(items) {
+  const starred = items.filter(task => task.important).length;
+  return { starred, normal: items.length - starred };
+}
 function sortedDashboardTasks(items) {
-  if (!items.some(hasTaskOrder)) {
-    const rank = task => task.done ? 2 : task.important ? 0 : 1;
-    return items.slice().sort((a, b) => rank(a) - rank(b));
-  }
+  const manual = items.some(hasTaskOrder);
   return items.slice().sort((a, b) => {
+    // 별을 켜거나 끄면 수동 순서가 있어도 바로 해당 그룹으로 이동한다.
+    const priority = Number(Boolean(b.important)) - Number(Boolean(a.important));
+    if (priority) return priority;
+    if (!manual) return Number(Boolean(a.done)) - Number(Boolean(b.done));
     if (hasTaskOrder(a) && hasTaskOrder(b)) return a.manualOrder - b.manualOrder;
     if (hasTaskOrder(a)) return -1;
     if (hasTaskOrder(b)) return 1;
@@ -4564,8 +4572,9 @@ function taskReorderRows(list) {
 function taskReorderRowAt(list, target) {
   if (!(target instanceof Element) || target.closest(taskReorderControlSelector)) return null;
   const row = target.closest('[data-reorder-id]');
-  if (!row || row.parentElement !== list || taskReorderRows(list).length < 2) return null;
-  return row;
+  if (!row || row.parentElement !== list) return null;
+  const peers = taskReorderRows(list).filter(item => item.dataset.reorderGroup === row.dataset.reorderGroup);
+  return peers.length > 1 ? row : null;
 }
 function beginTaskReorder(list, kind, row, event) {
   if (taskReorder) return;
@@ -4573,7 +4582,7 @@ function beginTaskReorder(list, kind, row, event) {
   const { clientX: x, clientY: y, pointerId, pointerType } = event;
   const touch = pointerType === 'touch' || pointerType === 'pen';
   taskReorder = {
-    list, kind, row, rows, startX: x, startY: y, x, y, pointerId, touch,
+    list, kind, row, rows, group: row.dataset.reorderGroup, startX: x, startY: y, x, y, pointerId, touch,
     key: fmt(kind === 'daily' ? dailyCursor : weekCursor),
     user: currentUser, active: false, scrolling: false, timer: null, frame: null
   };
@@ -4625,10 +4634,13 @@ function moveTaskReorder(drag, x, y) {
   const rect = drag.list.getBoundingClientRect();
   if (x < rect.left - 32 || x > rect.right + 32) return;
   const rows = taskReorderRows(drag.list).filter(row => row !== drag.row);
-  const before = rows.find(row => {
+  const peers = rows.filter(row => row.dataset.reorderGroup === drag.group);
+  if (!peers.length) return;
+  // 그룹 바깥으로 드래그하면 그 그룹의 첫/마지막 위치까지만 옮긴다.
+  const before = peers.find(row => {
     const box = row.getBoundingClientRect();
     return y < box.top + box.height / 2;
-  }) || null;
+  }) || rows[rows.indexOf(peers[peers.length - 1]) + 1] || null;
   if (drag.row.nextElementSibling !== before) drag.list.insertBefore(drag.row, before);
 }
 function finishTaskReorder(commit) {
@@ -4654,13 +4666,15 @@ function finishTaskReorder(commit) {
   const items = state[drag.kind][drag.key] || [];
   const orderedRows = taskReorderRows(drag.list);
   const orderIds = orderedRows.map(row => row.dataset.reorderId);
-  const itemIds = new Set(items.map(task => task.id));
+  const itemGroups = new Map(items.map(task => [task.id, taskPriorityGroup(task)]));
   const changed = orderedRows.some((row, i) => row !== drag.rows[i]);
   const valid = commit && drag.user === currentUser && drag.key === currentKey
     && drag.x >= rect.left - 32 && drag.x <= rect.right + 32
     && drag.y >= rect.top - 32 && drag.y <= rect.bottom + 32
     && orderIds.length === items.length && new Set(orderIds).size === items.length
-    && orderIds.every(id => itemIds.has(id));
+    && orderedRows.every((row, i) =>
+      itemGroups.get(row.dataset.reorderId) === row.dataset.reorderGroup &&
+      (i === 0 || row.dataset.reorderGroup === 'normal' || orderedRows[i - 1].dataset.reorderGroup === 'starred'));
   if (valid && changed) {
     pushUndoSnapshot();
     const positions = new Map(orderIds.map((id, i) => [id, i]));
@@ -4689,7 +4703,7 @@ function setupTaskReorder(list, kind) {
   }, { passive: false });
   list.addEventListener('contextmenu', event => {
     if (taskReorder && taskReorder.list === list) event.preventDefault();
-    else if (event.target.closest('.txt') && list.classList.contains('task-reorder-enabled')
+    else if (event.target.closest('.task-reorderable .txt') && list.classList.contains('task-reorder-enabled')
       && (event.pointerType === 'touch' || window.matchMedia('(pointer: coarse)').matches)) event.preventDefault();
   });
   list.addEventListener('lostpointercapture', event => {
@@ -4811,7 +4825,8 @@ function renderDaily() {
 
   const items = state.daily[key] || [];
   const sortedItems = sortedDashboardTasks(items);
-  dailyList.classList.toggle('task-reorder-enabled', sortedItems.length > 1);
+  const groupCounts = taskPriorityGroupCounts(sortedItems);
+  dailyList.classList.toggle('task-reorder-enabled', groupCounts.starred > 1 || groupCounts.normal > 1);
   dailyList.innerHTML = sortedItems.length
     ? sortedItems.map(t => {
         const subnotes = t.subnotes || [];
@@ -4826,7 +4841,7 @@ function renderDaily() {
             <button class="subnote-edit-save-btn" data-parent="${t.id}" data-subid="${sn.id}">저장</button>
           </div>`).join('');
         return `
-        <div class="task-item ${t.done ? 'done' : ''}" data-reorder-id="${t.id}">
+        <div class="task-item ${t.done ? 'done' : ''} ${groupCounts[taskPriorityGroup(t)] > 1 ? 'task-reorderable' : ''}" data-reorder-id="${t.id}" data-reorder-group="${taskPriorityGroup(t)}">
           <input type="checkbox" data-id="${t.id}" ${t.done ? 'checked' : ''}>
           <span class="star-btn ${t.important ? 'active' : ''}" data-id="${t.id}" title="중요 업무">★</span>
           <div class="task-item-main">
@@ -5084,7 +5099,8 @@ function renderWeekly() {
 
   const rawItems = state.weekly[key] || [];
   const items = sortedDashboardTasks(rawItems);
-  weeklyList.classList.toggle('task-reorder-enabled', items.length > 1);
+  const groupCounts = taskPriorityGroupCounts(items);
+  weeklyList.classList.toggle('task-reorder-enabled', groupCounts.starred > 1 || groupCounts.normal > 1);
   weeklyList.innerHTML = items.length
     ? items.map(w => {
         const subnotes = w.subnotes || [];
@@ -5098,7 +5114,7 @@ function renderWeekly() {
             <textarea class="subnote-edit-input" rows="1">${escapeHtml(sn.text)}</textarea>
             <button class="subnote-edit-save-btn" data-parent="${w.id}" data-subid="${sn.id}">저장</button>
           </div>`).join('');
-        return `<div class="weekly-item ${w.done ? 'done' : ''}" data-reorder-id="${w.id}">
+        return `<div class="weekly-item ${w.done ? 'done' : ''} ${groupCounts[taskPriorityGroup(w)] > 1 ? 'task-reorderable' : ''}" data-reorder-id="${w.id}" data-reorder-group="${taskPriorityGroup(w)}">
           <div class="top-row">
             <input type="checkbox" class="weekly-checkbox" data-id="${w.id}" ${w.done ? 'checked' : ''}>
             <span class="star-btn ${w.important ? 'active' : ''}" data-id="${w.id}" title="중요 업무">★</span>

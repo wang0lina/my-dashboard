@@ -1343,6 +1343,15 @@
   .cal-repeat-fields .cal-repeat-month-mode { flex-basis: 128px; }
   .cal-repeat-fields .cal-repeat-ordinal { flex-basis: 104px; }
   .cal-repeat-fields select, .cal-repeat-fields input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 4px; font-family: inherit; font-size: 12px; }
+  #repeatDeleteDialog { width: min(352px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--accent-border); border-radius: 12px; background: white; color: #333; box-shadow: 0 16px 40px rgba(0,0,0,.2); }
+  #repeatDeleteDialog:not([open]) { display: none; }
+  #repeatDeleteDialog::backdrop { background: rgba(0,0,0,.32); }
+  .repeat-delete-body { display: flex; flex-direction: column; gap: 9px; padding: 18px; }
+  .repeat-delete-body h3 { font-size: 16px; color: var(--accent-text, var(--accent)); margin: 0; }
+  #repeatDeleteDescription { font-size: 13px; color: #666; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 100px; overflow-y: auto; margin: 0 0 4px; }
+  .repeat-delete-choice { width: 100%; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border); border-radius: 8px; font: inherit; font-size: 14px; font-weight: 600; color: var(--accent-text, var(--accent-dark)); cursor: pointer; }
+  .repeat-delete-choice small { font-size: 12px; font-weight: 400; line-height: 1.4; color: #666; }
+  #repeatDeleteCancel { padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 7px; font: inherit; font-size: 14px; color: #555; cursor: pointer; }
   .cal-repeat-summary { display: block; font-size: 10px; line-height: 1.35; color: var(--accent-text, var(--accent)); margin-top: 3px; }
   .cal-event-item .cal-repeat-edit { display: none; flex-direction: column; align-items: stretch; }
   .cal-repeat-edit-line { display: flex; align-items: flex-end; gap: 5px; }
@@ -1963,6 +1972,16 @@
   </nav>
 </div>
 
+<dialog id="repeatDeleteDialog" aria-labelledby="repeatDeleteTitle" aria-describedby="repeatDeleteDescription">
+  <div class="repeat-delete-body">
+    <h3 id="repeatDeleteTitle">반복 일정 삭제</h3>
+    <p id="repeatDeleteDescription"></p>
+    <button type="button" class="repeat-delete-choice" data-repeat-delete="stop">이 날짜부터 반복 중단<small>선택한 날짜와 이후 일정 삭제 · 이전 일정 유지</small></button>
+    <button type="button" class="repeat-delete-choice" data-repeat-delete="single">이 날짜 일정만 삭제<small>선택한 날짜만 제외 · 나머지 반복 일정 유지</small></button>
+    <button type="button" id="repeatDeleteCancel" autofocus>취소</button>
+  </div>
+</dialog>
+
 <!-- ================= 오른쪽 슬라이딩 메모장 ================= -->
 <div class="pending-panel" id="pendingPanel" role="dialog" aria-label="Pending 체크리스트">
   <h3>Pending · 나중에 할 업무</h3>
@@ -2245,7 +2264,10 @@ function monthlyDateFromKey(key) {
   const [year, month, day] = key.split('-').map(Number);
   return new Date(year, month - 1, day);
 }
-function normalizeMonthlyRepeat(value, anchorKey, stopBefore) {
+function normalizeMonthlySkipDates(value, anchorKey = '') {
+  return Array.isArray(value) ? [...new Set(value.filter(key => typeof key === 'string' && validDateKey(key) && key >= anchorKey))].sort() : [];
+}
+function normalizeMonthlyRepeat(value, anchorKey, stopBefore, skipDates) {
   if (!value || !MONTHLY_REPEAT_FREQUENCIES.includes(value.frequency) || !validDateKey(anchorKey)) return null;
   const date = monthlyDateFromKey(anchorKey);
   const clean = { frequency: value.frequency, time: typeof value.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : '' };
@@ -2261,6 +2283,8 @@ function normalizeMonthlyRepeat(value, anchorKey, stopBefore) {
     clean.day = Math.min(clean.day, new Date(2024, clean.month, 0).getDate());
   }
   if (typeof stopBefore === 'string' && validDateKey(stopBefore) && stopBefore >= anchorKey) clean.stopBefore = stopBefore;
+  const excluded = normalizeMonthlySkipDates(skipDates, anchorKey);
+  if (excluded.length) clean.skipDates = excluded;
   return clean;
 }
 // Resolve one month's occurrence using a single calendar calculation for rendering, search and export.
@@ -2283,7 +2307,7 @@ function monthlyRepeatCandidate(repeat, year, month) {
   return candidate.getMonth() === month ? candidate : null;
 }
 function monthlyRepeatMatches(repeat, anchorKey, dateKey) {
-  if (dateKey < anchorKey || (repeat.stopBefore && dateKey >= repeat.stopBefore)) return false;
+  if (dateKey < anchorKey || (repeat.stopBefore && dateKey >= repeat.stopBefore) || repeat.skipDates?.includes(dateKey)) return false;
   const d = monthlyDateFromKey(dateKey);
   if (repeat.frequency === 'daily') return true;
   if (repeat.frequency === 'weekly') return d.getDay() === repeat.weekday;
@@ -2296,13 +2320,13 @@ function monthlyRepeatMatches(repeat, anchorKey, dateKey) {
 function monthlyRecurringEntries(monthly) {
   const result = [];
   Object.entries(monthly || {}).forEach(([anchorKey, events]) => (events || []).forEach(event => {
-    const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore);
+    const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore, event.repeatSkipDates);
     if (repeat) result.push({anchorKey, event, repeat});
   }));
   return result;
 }
 function monthlyEventsOnDate(dateKey, monthly = state.monthly, recurring = monthlyRecurringEntries(monthly)) {
-  const oneOff = (monthly[dateKey] || []).filter(event => !normalizeMonthlyRepeat(event.repeat, dateKey, event.repeatStopBefore))
+  const oneOff = (monthly[dateKey] || []).filter(event => !normalizeMonthlyRepeat(event.repeat, dateKey, event.repeatStopBefore, event.repeatSkipDates))
     .map(event => ({anchorKey: dateKey, event, repeat: null}));
   return oneOff.concat(recurring.filter(entry => monthlyRepeatMatches(entry.repeat, entry.anchorKey, dateKey)));
 }
@@ -2321,6 +2345,16 @@ function monthlyOccurrenceText(entry) {
 }
 // The first occurrence in a bounded search interval; never materialize infinite dates.
 function firstMonthlyOccurrence(repeat, anchorKey, fromKey = anchorKey, toKey = '') {
+  const excluded = new Set(repeat.skipDates || []);
+  let result = firstMonthlyOccurrenceIgnoringSkips(repeat, anchorKey, fromKey, toKey);
+  while (result && excluded.has(result)) {
+    const nextKey = fmt(addDays(monthlyDateFromKey(result), 1));
+    if (nextKey <= result) return null;
+    result = firstMonthlyOccurrenceIgnoringSkips(repeat, anchorKey, nextKey, toKey);
+  }
+  return result;
+}
+function firstMonthlyOccurrenceIgnoringSkips(repeat, anchorKey, fromKey, toKey) {
   if (repeat.stopBefore) {
     const lastAllowed = fmt(addDays(monthlyDateFromKey(repeat.stopBefore), -1));
     if (!toKey || lastAllowed < toKey) toKey = lastAllowed;
@@ -2348,6 +2382,16 @@ function firstMonthlyOccurrence(repeat, anchorKey, fromKey = anchorKey, toKey = 
 }
 // Search can still find an ended series by its most recent historical occurrence.
 function lastMonthlyOccurrence(repeat, anchorKey, toKey) {
+  const excluded = new Set(repeat.skipDates || []);
+  let result = lastMonthlyOccurrenceIgnoringSkips(repeat, anchorKey, toKey);
+  while (result && excluded.has(result)) {
+    const previousKey = fmt(addDays(monthlyDateFromKey(result), -1));
+    if (previousKey >= result) return null;
+    result = lastMonthlyOccurrenceIgnoringSkips(repeat, anchorKey, previousKey);
+  }
+  return result;
+}
+function lastMonthlyOccurrenceIgnoringSkips(repeat, anchorKey, toKey) {
   if (repeat.stopBefore && toKey >= repeat.stopBefore) {
     toKey = fmt(addDays(monthlyDateFromKey(repeat.stopBefore), -1));
   }
@@ -2371,10 +2415,17 @@ function lastMonthlyOccurrence(repeat, anchorKey, toKey) {
   return null;
 }
 function stopMonthlyRepeat(event, anchorKey, dateKey) {
-  const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore);
+  const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore, event.repeatSkipDates);
   if (!repeat || !validDateKey(dateKey) || !monthlyRepeatMatches(repeat, anchorKey, dateKey)) return false;
   // Store the cutoff on the existing item, not as a removal. Earlier occurrences remain.
   event.repeatStopBefore = dateKey;
+  return true;
+}
+function skipMonthlyOccurrence(event, anchorKey, dateKey) {
+  const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore, event.repeatSkipDates);
+  if (!repeat || !validDateKey(dateKey) || !monthlyRepeatMatches(repeat, anchorKey, dateKey)) return false;
+  // Keep the original record and recurrence; only this occurrence is excluded.
+  event.repeatSkipDates = normalizeMonthlySkipDates([...(repeat.skipDates || []), dateKey], anchorKey);
   return true;
 }
 function normalizeMonthly(monthly) {
@@ -2556,12 +2607,13 @@ function sanitizeDashboardItem(item, kind, index, dateKey) {
     if (subnotes.length) clean.subnotes = subnotes;
   }
   if (kind === 'monthly') {
-    const repeat = normalizeMonthlyRepeat(item.repeat, dateKey, item.repeatStopBefore);
+    const repeat = normalizeMonthlyRepeat(item.repeat, dateKey, item.repeatStopBefore, item.repeatSkipDates);
     if (repeat) {
-      const { stopBefore, ...rule } = repeat;
+      const { stopBefore, skipDates, ...rule } = repeat;
       clean.repeat = rule;
-      // Separate field so another device editing rule time/weekday cannot overwrite a concurrent cutoff.
+      // Keep deletion scope independent from edits to the repeat pattern on another device.
       if (stopBefore) clean.repeatStopBefore = stopBefore;
+      if (skipDates?.length) clean.repeatSkipDates = skipDates;
     }
   }
   if (kind === 'daily') {
@@ -2716,7 +2768,16 @@ function mergeObjectFieldsThreeWay(baseValue, localValue, remoteValue) {
     const baseField = base[key];
     const localField = local[key];
     const remoteField = remote[key];
-    if (key === 'repeatStopBefore' && typeof localField === 'string' && typeof remoteField === 'string'
+    if (key === 'repeatSkipDates') {
+      // Merge individual excluded dates. Concurrent deletions of different occurrences both survive;
+      // undoing an existing exclusion removes only that date, not exclusions added on another device.
+      const baseDates = new Set(normalizeMonthlySkipDates(baseField));
+      const localDates = new Set(normalizeMonthlySkipDates(localField));
+      const remoteDates = new Set(normalizeMonthlySkipDates(remoteField));
+      const dates = [...new Set([...localDates, ...remoteDates])].filter(date =>
+        baseDates.has(date) ? localDates.has(date) && remoteDates.has(date) : true).sort();
+      if (dates.length) result[key] = dates;
+    } else if (key === 'repeatStopBefore' && typeof localField === 'string' && typeof remoteField === 'string'
       && localField !== baseField && remoteField !== baseField) {
       result[key] = localField < remoteField ? localField : remoteField;
     } else if (sameJson(localField, baseField)) {
@@ -4171,6 +4232,7 @@ function showDemoStatus() {
 }
 
 function enterDashboard(name) {
+  closeRepeatDeleteDialog();
   if (!isDemoUser(name)) migrateLegacyUserStorage(name);
   undoStack = [];
   dailyInput.value = '';
@@ -4296,6 +4358,7 @@ switchUserLink.addEventListener('click', async () => {
   // 다른 계정으로 전환한 뒤 이전 계정의 알림이 울리지 않도록 기기 예약만 해제한다.
   clearMobileReminderSchedule(currentUser);
   currentUser = '';
+  closeRepeatDeleteDialog();
   resetHeaderGraphic();
   closeSearch();
   undoStack = [];
@@ -4494,10 +4557,10 @@ function buildWorkTextExport(snapshot, pending, year, includePersonal = false, i
     .sort(([a], [b]) => a.localeCompare(b));
   const monthlyExportMap = {};
   Object.entries(snapshot.monthly || {}).forEach(([key, items]) => items.forEach(item => {
-    const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore);
+    const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore, item.repeatSkipDates);
     const date = repeat ? (year === 'all' ? firstMonthlyOccurrence(repeat, key) : firstMonthlyOccurrence(repeat, key, year + '-01-01', year + '-12-31')) : key;
     if (!date || !txtDateInYear(date, year)) return;
-    (monthlyExportMap[date] ||= []).push(repeat ? {...item, text: '🔁 ' + item.text + ' (' + monthlyRepeatLabel(repeat) + ', 시작 ' + key + ')'} : item);
+    (monthlyExportMap[date] ||= []).push(repeat ? {...item, text: '🔁 ' + item.text + ' (' + monthlyRepeatLabel(repeat) + ', 시작 ' + key + (repeat.skipDates?.length ? ', 제외 날짜 ' + repeat.skipDates.join(', ') : '') + ')'} : item);
   }));
   const monthly = Object.entries(monthlyExportMap).sort(([a], [b]) => a.localeCompare(b));
   const dailyTasks = daily.flatMap(([, items]) => items);
@@ -6144,6 +6207,43 @@ const calEventList = document.getElementById('calEventList');
 const calEventForm = document.getElementById('calEventForm');
 const calRepeatToggle = document.getElementById('calRepeatToggle');
 const calRepeatFields = document.getElementById('calRepeatFields');
+const repeatDeleteDialog = document.getElementById('repeatDeleteDialog');
+let repeatDeleteTarget = null;
+
+function closeRepeatDeleteDialog() {
+  repeatDeleteTarget = null;
+  if (repeatDeleteDialog.open) repeatDeleteDialog.close();
+}
+function openRepeatDeleteDialog(entry, dateKey) {
+  if (repeatDeleteDialog.open) return;
+  repeatDeleteTarget = { user: currentUser, anchorKey: entry.anchorKey, id: entry.event.id, dateKey };
+  const focused = document.activeElement;
+  if (focused && calEventForm.contains(focused) && focused.matches('input, textarea, select')) focused.blur();
+  document.getElementById('repeatDeleteDescription').textContent = dateKey.replace(/-/g, '.') + '\n' + entry.event.text;
+  repeatDeleteDialog.showModal();
+}
+function applyRepeatDeleteChoice(choice) {
+  const target = repeatDeleteTarget;
+  closeRepeatDeleteDialog();
+  if (!target || target.user !== currentUser || !['stop','single'].includes(choice)) return false;
+  // Re-resolve against the current state, as sync may have changed the list while the dialog was open.
+  const item = (state.monthly[target.anchorKey] || []).find(event => event.id === target.id);
+  const repeat = item && normalizeMonthlyRepeat(item.repeat, target.anchorKey, item.repeatStopBefore, item.repeatSkipDates);
+  if (!repeat || !monthlyRepeatMatches(repeat, target.anchorKey, target.dateKey)) return false;
+  pushUndoSnapshot();
+  const changed = choice === 'stop' ? stopMonthlyRepeat(item, target.anchorKey, target.dateKey)
+    : skipMonthlyOccurrence(item, target.anchorKey, target.dateKey);
+  if (!changed) return false;
+  renderCalendar();
+  renderDaily();
+  renderWeekly();
+  scheduleSave();
+  return true;
+}
+repeatDeleteDialog.querySelectorAll('[data-repeat-delete]').forEach(btn => btn.addEventListener('click', () => applyRepeatDeleteChoice(btn.dataset.repeatDelete)));
+document.getElementById('repeatDeleteCancel').addEventListener('click', closeRepeatDeleteDialog);
+repeatDeleteDialog.addEventListener('cancel', event => { event.preventDefault(); closeRepeatDeleteDialog(); });
+repeatDeleteDialog.addEventListener('click', event => { if (event.target === repeatDeleteDialog) closeRepeatDeleteDialog(); });
 
 function repeatOptions(values, selected) {
   return values.map(([value,label]) => `<option value="${value}"${String(value) === String(selected) ? ' selected' : ''}>${label}</option>`).join('');
@@ -6293,7 +6393,7 @@ function positionCalPopover() {
 // Esc 닫기는 맨 아래 "팝업 공통 Esc 닫기"에서 한꺼번에 처리한다.
 document.addEventListener('mousedown', (e) => {
   if (calEventForm.hidden) return;
-  if (calEventForm.contains(e.target) || e.target.closest('.cal-cell')) return;
+  if (repeatDeleteDialog.open || calEventForm.contains(e.target) || e.target.closest('.cal-cell')) return;
   calEventForm.hidden = true;
 });
 window.addEventListener('resize', positionCalPopover);
@@ -6340,7 +6440,7 @@ function renderCalEvents() {
           <span class="cal-event-text">${escapeHtml(entry.event.text)}${entry.repeat ? `<span class="cal-repeat-summary">🔁 ${escapeHtml(monthlyRepeatLabel(entry.repeat))}</span>` : ''}</span>
           <span class="cal-event-actions">
             <span class="edit-btn" data-idx="${idx}" title="${entry.repeat ? '반복 일정 전체 수정' : '수정'}">✎수정</span>
-            <span class="del-btn" data-idx="${idx}" title="${entry.repeat ? '이 날짜부터 반복 중단' : '삭제'}">×</span>
+            <span class="del-btn" data-idx="${idx}" title="${entry.repeat ? '반복 일정 삭제 옵션' : '삭제'}">×</span>
           </span>
         </div>
         <div class="edit-input-row cal-repeat-edit" data-idx="${idx}" style="display:none">
@@ -6359,13 +6459,7 @@ function renderCalEvents() {
       const index = list.findIndex(item => item.id === entry.event.id);
       if (index < 0) return;
       if (entry.repeat) {
-        if (!window.confirm(`${dStr.replace(/-/g, '.')}부터 반복을 중단할까요? 선택한 날짜와 이후 일정만 사라지고 이전 일정은 유지됩니다.`)) return;
-        pushUndoSnapshot();
-        if (!stopMonthlyRepeat(list[index], entry.anchorKey, dStr)) return;
-        renderCalendar();
-        renderDaily();
-        renderWeekly();
-        scheduleSave();
+        openRepeatDeleteDialog(entry, dStr);
       } else {
         const beforeRemoval = currentCloudSnapshot();
         pushUndoSnapshot();
@@ -7125,7 +7219,7 @@ function collectSearchHits(data, query, filters, weekends) {
   Object.entries(data.monthly || {}).forEach(([key, items]) => {
     (items || []).forEach(item => {
       if (!matchItem(item, 'Monthly')) return;
-      const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore);
+      const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore, item.repeatSkipDates);
       const todayKey = fmt(new Date());
       let occurrence = repeat ? firstMonthlyOccurrence(repeat, key, filters.from || (filters.to ? key : todayKey), filters.to || '') : key;
       if (!occurrence && repeat && !filters.from && !filters.to && repeat.stopBefore) {
@@ -7889,7 +7983,7 @@ function cancelAddRow(input, row) {
 // 항목 수정창(edit-input, pending-edit-input)에서 누른 Esc는 "수정 취소"만 하고 팝업은 유지한다.
 // (수정 취소 때 입력창이 다시 그려져도 e.target은 남아 있어서 document.activeElement 대신 e.target으로 판정한다)
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.isComposing) return;
+  if (e.key !== 'Escape' || e.isComposing || repeatDeleteDialog.open) return;
   if (e.target.closest && e.target.closest('.edit-input, .pending-edit-input, .subnote-input, .subnote-edit-input')) return;
 
   document.querySelectorAll('.mini-cal-popover.open').forEach(p => p.classList.remove('open'));

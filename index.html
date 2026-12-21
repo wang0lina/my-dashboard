@@ -2043,6 +2043,29 @@ function userScopedKey(prefix, userId) {
 function storageKey(userId) { return userScopedKey('dashboardData:', userId); }
 function accountKey(userId) { return userScopedKey('dashboardAccount:', userId); }
 
+// The installed Android wrapper has one WebView and keeps its original same-day login.
+// Browser tabs/windows must not read or overwrite one shared login marker.
+const KEEP_NATIVE_APP_LOGIN = Boolean(window.WebToApk);
+const BROWSER_AUTH_APP_NAME = 'dashboard-window-auth-v1';
+function getLoginSessionValue(key) {
+  try { return (KEEP_NATIVE_APP_LOGIN ? localStorage : sessionStorage).getItem(key); }
+  catch (_) { return null; }
+}
+function rememberLoginSession(userName, dateKey) {
+  try {
+    const store = KEEP_NATIVE_APP_LOGIN ? localStorage : sessionStorage;
+    store.setItem('dashboardCurrentUser', userName);
+    store.setItem('dashboardSessionDate', dateKey);
+  } catch (_) { clearLoginSession(); }
+}
+function clearLoginSession() {
+  try {
+    const store = KEEP_NATIVE_APP_LOGIN ? localStorage : sessionStorage;
+    store.removeItem('dashboardCurrentUser');
+    store.removeItem('dashboardSessionDate');
+  } catch (_) {}
+}
+
 // Firebase 내부 계정 파생에만 사용하는 SHA-256 도우미다. 원문 비밀번호는 저장하지 않는다.
 async function hashPassword(pw) {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pw));
@@ -2482,39 +2505,81 @@ function setSyncStatus(kind, label, detail = '') {
   if (detailEl) detailEl.textContent = detail || label || 'Firebase 연결을 준비하고 있습니다.';
 }
 
-function initFirebaseServices() {
+async function initFirebaseServices() {
   if (!window.firebase) {
     setSyncStatus('offline', '로컬 전용', 'Firebase 파일을 불러오지 못했습니다. 인터넷 연결을 확인해 주세요. 로컬 저장은 계속됩니다.');
-    return;
+    return false;
   }
   try {
-    const app = firebase.apps.length ? firebase.app() : firebase.initializeApp(FIREBASE_CONFIG);
-    firebaseAuth = app.auth();
-    firebaseDb = app.firestore();
-    // 기존 Firebase 기본 설정(호스트 등)은 그대로 두고 필요한 옵션만 합친다.
-    firebaseDb.settings({ ignoreUndefinedProperties: true, merge: true });
-    firebaseAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
-    firebaseDb.enablePersistence({ synchronizeTabs: true }).catch(error => {
-      // 여러 탭이 열렸거나 브라우저가 IndexedDB를 제한해도 온라인 동기화는 계속 가능하다.
-      if (!['failed-precondition', 'unimplemented'].includes(error.code)) {
-        console.warn('Firestore offline cache:', error);
-      }
-    });
+    // Use a dedicated named app for browsers. Its Auth storage namespace does not
+    // touch the legacy default-app LOCAL session or the installed Android app.
+    // The project, account credentials, Firebase UID and database paths stay identical.
+    const appName = KEEP_NATIVE_APP_LOGIN ? '[DEFAULT]' : BROWSER_AUTH_APP_NAME;
+    const app = firebase.apps.find(item => item.name === appName)
+      || (KEEP_NATIVE_APP_LOGIN ? firebase.initializeApp(FIREBASE_CONFIG) : firebase.initializeApp(FIREBASE_CONFIG, appName));
+    const auth = app.auth();
+    const db = app.firestore();
+    // Await the intended persistence before ANY authentication or cloud connection.
+    // If isolation cannot be established, fail closed rather than fall back to LOCAL.
+    await auth.setPersistence(KEEP_NATIVE_APP_LOGIN ? firebase.auth.Auth.Persistence.LOCAL : firebase.auth.Auth.Persistence.SESSION);
+    db.settings({ ignoreUndefinedProperties: true, merge: true });
+    if (KEEP_NATIVE_APP_LOGIN) {
+      db.enablePersistence({ synchronizeTabs: true }).catch(error => {
+        if (!['failed-precondition', 'unimplemented'].includes(error.code)) console.warn('Firestore offline cache:', error);
+      });
+    }
+    // Browser SDK cache is in memory, per window. Account-scoped localStorage
+    // snapshots/outbox still provide offline durability; no existing data is cleared.
+    firebaseAuth = auth;
+    firebaseDb = db;
     firebaseAuthReady = new Promise(resolve => {
       let first = true;
-      firebaseAuth.onAuthStateChanged(user => {
+      auth.onAuthStateChanged(user => {
         cloudUser = user;
         if (first) {
           first = false;
           resolve(user);
+        } else if (cloudUid && (!user || user.uid !== cloudUid)) {
+          suspendMismatchedCloudSession();
         }
       });
     });
+    await firebaseAuthReady;
     setSyncStatus(navigator.onLine ? 'online' : 'offline', navigator.onLine ? '연결 준비' : '오프라인',
       navigator.onLine ? '로그인하면 PC와 모바일 동기화가 시작됩니다.' : '인터넷이 연결되면 저장한 변경 내용이 자동으로 올라갑니다.');
+    return true;
   } catch (error) {
+    firebaseAuth = null;
+    firebaseDb = null;
     console.error('Firebase initialization:', error);
     setSyncStatus('error', '연결 오류', 'Firebase 초기화에 실패했습니다. 로컬 저장은 계속됩니다.');
+    return false;
+  }
+}
+function cloudIdentityMatches(uidValue = cloudUid, userName = currentUser) {
+  return Boolean(uidValue && userName && !isDemoUser(userName) && firebaseAuth?.currentUser?.uid === uidValue
+    && canonicalUserId(userName) === canonicalUserId(cloudDisplayName)
+    && canonicalUserId(currentUser) === canonicalUserId(userName));
+}
+function assertCloudAuthUid(uidValue) {
+  if (!uidValue || firebaseAuth?.currentUser?.uid !== uidValue) {
+    throw Object.assign(new Error('Cloud account changed'), {code:'dashboard/account-mismatch'});
+  }
+}
+function suspendMismatchedCloudSession() {
+  // Never replace the UI's account with another Auth account. Leave its durable
+  // snapshot/outbox untouched, and invalidate every callback from the old session.
+  cloudSessionSerial += 1;
+  stopCloudListeners();
+  clearTimeout(cloudSaveTimer);
+  clearTimeout(cloudRetryTimer);
+  cloudStarted = false;
+  cloudUid = '';
+  cloudDisplayName = '';
+  cloudLastSnapshot = null;
+  cloudPendingSnapshot = null;
+  if (currentUser && !isDemoUser(currentUser)) {
+    setSyncStatus('error', '계정 불일치', '현재 창의 로그인 세션을 다시 확인해 주세요. 비밀번호로 다시 로그인하면 동기화됩니다.');
   }
 }
 
@@ -2536,7 +2601,7 @@ function loadFirebaseSdkScript(filename) {
 }
 
 async function ensureFirebaseServices() {
-  if (firebaseAuth && firebaseDb) return true;
+  if (firebaseAuth && firebaseDb) { await firebaseAuthReady; return Boolean(firebaseAuth && firebaseDb); }
   if (navigator.onLine === false) return false;
   if (!firebaseLoadPromise) {
     firebaseLoadPromise = (async () => {
@@ -2544,8 +2609,7 @@ async function ensureFirebaseServices() {
         if (!window.firebase) await loadFirebaseSdkScript('firebase-app-compat.js');
         if (!window.firebase.auth) await loadFirebaseSdkScript('firebase-auth-compat.js');
         if (!window.firebase.firestore) await loadFirebaseSdkScript('firebase-firestore-compat.js');
-        initFirebaseServices();
-        return Boolean(firebaseAuth && firebaseDb);
+        return await initFirebaseServices();
       } catch (error) {
         console.warn('Firebase SDK:', error);
         return false;
@@ -3069,6 +3133,7 @@ function firestoreUserRoot(uidValue = cloudUid) {
 }
 
 async function readCloudSnapshot(uidValue) {
+  assertCloudAuthUid(uidValue);
   const root = firestoreUserRoot(uidValue);
   const [dailySnap, weeklySnap, monthlySnap, reminderSnap, noteSnap, settingsDoc, metaDoc] = await Promise.all([
     root.collection('daily').get({ source: 'server' }),
@@ -3127,6 +3192,7 @@ function applyCommittedOperation(snapshot, operation, value) {
 }
 
 async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initialize = false, intents = readCloudDeletionIntents()) {
+  assertCloudAuthUid(uidValue);
   const previous = normalizeCloudSnapshot(previousValue);
   const next = normalizeCloudSnapshot(nextValue);
   const committed = normalizeCloudSnapshot(next);
@@ -3163,9 +3229,11 @@ async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initia
   // 각 문서를 transaction 안에서 다시 읽고 3-way 병합한다. 두 기기가 같은 날짜를
   // 동시에 편집해도 한쪽의 항목 배열이 통째로 덮이지 않도록 하기 위한 처리다.
   for (let offset = 0; offset < operations.length; offset += 150) {
+    assertCloudAuthUid(uidValue);
     const chunk = operations.slice(offset, offset + 150);
     const decisions = await firebaseDb.runTransaction(async transaction => {
       const docs = await Promise.all(chunk.map(operation => transaction.get(operation.ref)));
+      assertCloudAuthUid(uidValue);
       const resolved = [];
       chunk.forEach((operation, index) => {
         const data = docs[index].exists ? docs[index].data() : {};
@@ -3211,6 +3279,7 @@ async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initia
   }
 
   if (operations.length || initialize) {
+    assertCloudAuthUid(uidValue);
     await root.collection('meta').doc('sync').set({
       initialized: true,
       schemaVersion: CLOUD_SCHEMA_VERSION,
@@ -3285,7 +3354,7 @@ function applyCloudSnapshot(snapshotValue) {
 }
 
 function handleRemoteCloudSnapshot(remoteValue, fromCache = false) {
-  if (!cloudStarted || !cloudUid || fromCache) return;
+  if (!cloudStarted || !cloudIdentityMatches() || fromCache) return;
   const remote = normalizeCloudSnapshot(remoteValue);
   if (cloudLastSnapshot && sameJson(remote, cloudLastSnapshot)) {
     if (!fromCache && !cloudWriteRunning && !cloudPendingSnapshot) {
@@ -3318,7 +3387,7 @@ function attachCloudListeners(serial) {
         if (Array.isArray(items) && items.length) next[name][doc.id] = items;
       });
       handleRemoteCloudSnapshot(next, querySnapshot.metadata.fromCache);
-    }, error => cloudListenerError(error));
+    }, error => { if (serial === cloudSessionSerial && cloudIdentityMatches()) cloudListenerError(error); });
     cloudUnsubscribers.push(unsubscribe);
   };
   CLOUD_COLLECTIONS.forEach(addMapListener);
@@ -3334,7 +3403,7 @@ function attachCloudListeners(serial) {
       }
     });
     handleRemoteCloudSnapshot(next, querySnapshot.metadata.fromCache);
-  }, error => cloudListenerError(error)));
+  }, error => { if (serial === cloudSessionSerial && cloudIdentityMatches()) cloudListenerError(error); }));
 
   cloudUnsubscribers.push(root.collection('settings').doc('dashboard').onSnapshot({ includeMetadataChanges: true }, doc => {
     if (serial !== cloudSessionSerial || doc.metadata.hasPendingWrites || !doc.exists) return;
@@ -3343,7 +3412,7 @@ function attachCloudListeners(serial) {
     delete next.settings.updatedAt;
     delete next.settings.schemaVersion;
     handleRemoteCloudSnapshot(next, doc.metadata.fromCache);
-  }, error => cloudListenerError(error)));
+  }, error => { if (serial === cloudSessionSerial && cloudIdentityMatches()) cloudListenerError(error); }));
   attachHeaderGraphicSync(serial);
 }
 
@@ -3360,7 +3429,7 @@ function queueCloudSnapshot(snapshotValue = null, delay = 350) {
   if (cloudApplying || !currentUser || isDemoUser(currentUser)) return;
   const next = normalizeCloudSnapshot(snapshotValue || readCloudOutbox() || currentCloudSnapshot());
   persistCloudOutbox(next);
-  if (!firebaseDb || !cloudUid || !cloudStarted) return;
+  if (!firebaseDb || !cloudStarted || !cloudIdentityMatches()) return;
   cloudPendingSnapshot = next;
   clearTimeout(cloudSaveTimer);
   cloudSaveTimer = setTimeout(() => void flushCloudWrites(), delay);
@@ -3388,18 +3457,18 @@ function scheduleCloudRetry() {
 }
 
 async function flushCloudWrites() {
-  if (isDemoUser(currentUser) || cloudWriteRunning || !cloudUid || !firebaseDb) return;
+  if (isDemoUser(currentUser) || cloudWriteRunning || !firebaseDb || !cloudIdentityMatches()) return;
   cloudWriteRunning = true;
   const serial = cloudSessionSerial;
   try {
-    while (cloudPendingSnapshot && serial === cloudSessionSerial && cloudUid) {
+    while (cloudPendingSnapshot && serial === cloudSessionSerial && cloudIdentityMatches()) {
       const next = normalizeCloudSnapshot(cloudPendingSnapshot);
       cloudPendingSnapshot = null;
       const previous = normalizeCloudSnapshot(cloudLastSnapshot || emptyCloudSnapshot());
       const userAtWrite = currentUser;
       const intents = readCloudDeletionIntents(userAtWrite);
       const committed = await writeCloudSnapshotDiff(cloudUid, previous, next, false, intents);
-      if (serial !== cloudSessionSerial || !cloudUid) return;
+      if (serial !== cloudSessionSerial || !cloudIdentityMatches()) return;
       acknowledgeCloudDeletionIntents(intents, userAtWrite);
       cloudLastSnapshot = normalizeCloudSnapshot(committed);
       persistCloudBase(cloudLastSnapshot);
@@ -3418,11 +3487,12 @@ async function flushCloudWrites() {
       cloudRetryAttempt = 0;
       clearTimeout(cloudRetryTimer);
     }
-    if (serial === cloudSessionSerial) {
+    if (serial === cloudSessionSerial && cloudIdentityMatches()) {
       setSyncStatus('synced', '동기화됨', '마지막 변경 내용까지 Firebase에 저장했습니다.');
     }
   } catch (error) {
     console.error('Cloud write:', error);
+    if (serial !== cloudSessionSerial || !cloudIdentityMatches()) return;
     if (!cloudPendingSnapshot) cloudPendingSnapshot = readCloudOutbox() || currentCloudSnapshot();
     persistCloudOutbox(cloudPendingSnapshot);
     setSyncStatus(navigator.onLine ? 'error' : 'offline', navigator.onLine ? '저장 재시도' : '오프라인 저장',
@@ -3430,6 +3500,11 @@ async function flushCloudWrites() {
     scheduleCloudRetry();
   } finally {
     cloudWriteRunning = false;
+    // A prior account's slow request must not strand a new session's pending write.
+    if (serial !== cloudSessionSerial && cloudStarted && cloudPendingSnapshot && cloudIdentityMatches()) {
+      clearTimeout(cloudSaveTimer);
+      cloudSaveTimer = setTimeout(() => void flushCloudWrites(), 50);
+    }
   }
 }
 
@@ -3442,9 +3517,12 @@ function stopCloudListeners() {
 
 async function startCloudSync(userName) {
   if (isDemoUser(userName) || isDemoUser(currentUser) || !firebaseDb || !firebaseAuth || !firebaseAuth.currentUser || !currentUser) return false;
+  if (canonicalUserId(userName) !== canonicalUserId(currentUser)) return false;
   const authUser = firebaseAuth.currentUser;
   const expectedEmail = await cloudEmailForUser(userName);
+  if (canonicalUserId(userName) !== canonicalUserId(currentUser) || firebaseAuth.currentUser?.uid !== authUser.uid) return false;
   if (authUser.email !== expectedEmail) {
+    suspendMismatchedCloudSession();
     await firebaseAuth.signOut().catch(() => {});
     setSyncStatus('error', '계정 불일치', '다른 사용자의 Firebase 세션을 분리했습니다. 비밀번호로 다시 로그인해 주세요.');
     return false;
@@ -3462,13 +3540,14 @@ async function startCloudSync(userName) {
   setSyncStatus('syncing', '불러오는 중', 'Firebase에서 최신 대시보드를 확인하고 있습니다.');
 
   try {
-    await firestoreUserRoot().set({
+    await firestoreUserRoot(authUser.uid).set({
       displayName: userName,
       schemaVersion: CLOUD_SCHEMA_VERSION,
       lastLoginAt: firebase.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
-    const remoteResult = await readCloudSnapshot(cloudUid);
-    if (serial !== cloudSessionSerial) return false;
+    if (serial !== cloudSessionSerial || !cloudIdentityMatches(authUser.uid, userName)) return false;
+    const remoteResult = await readCloudSnapshot(authUser.uid);
+    if (serial !== cloudSessionSerial || !cloudIdentityMatches(authUser.uid, userName)) return false;
     const local = currentCloudSnapshot();
     const storedBase = readCloudBase(userName);
     // Do not infer edits/deletions merely because local storage differs from the last
@@ -3491,16 +3570,17 @@ async function startCloudSync(userName) {
     let committed = remoteResult.snapshot;
     if (!sameJson(target, remoteResult.snapshot) || !remoteResult.initialized) {
       committed = await writeCloudSnapshotDiff(
-        cloudUid,
+        authUser.uid,
         remoteResult.initialized ? remoteResult.snapshot : emptyCloudSnapshot(),
         target,
         !remoteResult.initialized,
         intents
       );
+      if (serial !== cloudSessionSerial || !cloudIdentityMatches(authUser.uid, userName)) return false;
       acknowledgeCloudDeletionIntents(intents, userName);
     }
+    if (serial !== cloudSessionSerial || !cloudIdentityMatches(authUser.uid, userName)) return false;
     localStorage.setItem(cloudMigrationKey(userName), 'yes');
-    if (serial !== cloudSessionSerial) return false;
     cloudLastSnapshot = normalizeCloudSnapshot(committed);
     persistCloudBase(cloudLastSnapshot, userName);
 
@@ -3521,6 +3601,7 @@ async function startCloudSync(userName) {
     return true;
   } catch (error) {
     console.error('Cloud bootstrap:', error);
+    if (serial !== cloudSessionSerial || !cloudIdentityMatches(authUser.uid, userName)) return false;
     cloudStarted = false;
     setSyncStatus(navigator.onLine ? 'error' : 'offline', navigator.onLine ? '연결 오류' : '오프라인',
       '로컬 저장은 정상입니다. Firebase 설정 또는 인터넷 연결을 확인해 주세요.');
@@ -3591,8 +3672,10 @@ async function resumeCloudSession(userName) {
     if (currentUser === userName) setSyncStatus('offline', '로컬 저장', '인터넷 연결을 확인해 주세요. 현재 기기에만 저장됩니다.');
     return false;
   }
-  const user = await firebaseAuthReady;
-  if (!user || !currentUser || currentUser !== userName) {
+  await firebaseAuthReady;
+  if (!currentUser || currentUser !== userName) return false;
+  const user = firebaseAuth?.currentUser;
+  if (!user) {
     setSyncStatus(navigator.onLine ? 'online' : 'offline', navigator.onLine ? '로그인 필요' : '오프라인',
       '비밀번호로 다시 로그인하면 모바일 동기화가 연결됩니다.');
     return false;
@@ -4248,8 +4331,7 @@ function enterDashboard(name) {
   loadStateFromStorage(name);
   currentUser = name;
   loadHeaderGraphicForUser(name);
-  localStorage.setItem('dashboardCurrentUser', name);
-  localStorage.setItem('dashboardSessionDate', todayStr);
+  rememberLoginSession(name, todayStr);
   userTag.textContent = isDemoUser(name) ? 'test · TEST' : name + '님';
   txtExportYear.value = '';
   txtIncludePersonal.checked = false;
@@ -4365,8 +4447,7 @@ switchUserLink.addEventListener('click', async () => {
   state = emptyState();
   reminders = {};
   clearTimeout(windowsReminderSyncTimer);
-  localStorage.removeItem('dashboardCurrentUser');
-  localStorage.removeItem('dashboardSessionDate');
+  clearLoginSession();
   dashboard.style.display = 'none';
   loginGate.style.display = 'flex';
   userIdInput.value = '';
@@ -8053,8 +8134,8 @@ window.addEventListener('resize', positionDesktopToolbarPopups);
 // 같은 날 안에 이미 로그인했던 사번이면 비밀번호를 다시 묻지 않고 바로 들어간다.
 // 날짜가 바뀌었거나 Log Out한 적이 있으면 세션이 없으므로 다시 로그인해야 한다.
 function autoLoginToday() {
-  const savedUserId = localStorage.getItem('dashboardCurrentUser');
-  const sessionDate = localStorage.getItem('dashboardSessionDate');
+  const savedUserId = getLoginSessionValue('dashboardCurrentUser');
+  const sessionDate = getLoginSessionValue('dashboardSessionDate');
   if (!savedUserId || sessionDate !== todayStr) return false;
 
   enterDashboard(savedUserId);
@@ -8070,7 +8151,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 if (!autoLoginToday()) {
   // 이전에 로그인했던 사번이 있으면 입력칸에 채워두고 비밀번호만 입력하면 되게 한다.
-  const savedUserId = localStorage.getItem('dashboardCurrentUser');
+  const savedUserId = getLoginSessionValue('dashboardCurrentUser');
   if (savedUserId) {
     userIdInput.value = isDemoUser(savedUserId) ? 'test' : savedUserId;
     focusInputOnDesktop(userPwInput);

@@ -1340,6 +1340,8 @@
   .cal-repeat-fields[hidden], .cal-repeat-detail[hidden], .cal-repeat-month[hidden] { display: none !important; }
   .cal-repeat-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border-soft); border-radius: 7px; padding: 8px; margin: -3px 0 9px; }
   .cal-repeat-fields label { display: flex; flex: 1 1 80px; min-width: 0; flex-direction: column; gap: 4px; font-size: 11px; color: #555; }
+  .cal-repeat-fields .cal-repeat-month-mode { flex-basis: 128px; }
+  .cal-repeat-fields .cal-repeat-ordinal { flex-basis: 104px; }
   .cal-repeat-fields select, .cal-repeat-fields input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 4px; font-family: inherit; font-size: 12px; }
   .cal-repeat-summary { display: block; font-size: 10px; line-height: 1.35; color: var(--accent-text, var(--accent)); margin-top: 3px; }
   .cal-event-item .cal-repeat-edit { display: none; flex-direction: column; align-items: stretch; }
@@ -2238,6 +2240,7 @@ function normalizeNotes(notes) {
 // 삭제 시 데일리/위클리와 연결(sourceMonthlyId)해 함께 지울 수 있게 한다.
 const MONTHLY_REPEAT_FREQUENCIES = ['daily', 'weekly', 'monthly', 'yearly'];
 const MONTHLY_REPEAT_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const MONTHLY_REPEAT_ORDINALS = [[1,'첫 번째'],[2,'두 번째'],[3,'세 번째'],[4,'네 번째'],[5,'다섯 번째'],[-1,'마지막']];
 function monthlyDateFromKey(key) {
   const [year, month, day] = key.split('-').map(Number);
   return new Date(year, month - 1, day);
@@ -2246,8 +2249,13 @@ function normalizeMonthlyRepeat(value, anchorKey, stopBefore) {
   if (!value || !MONTHLY_REPEAT_FREQUENCIES.includes(value.frequency) || !validDateKey(anchorKey)) return null;
   const date = monthlyDateFromKey(anchorKey);
   const clean = { frequency: value.frequency, time: typeof value.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : '' };
-  if (clean.frequency === 'weekly') clean.weekday = Number.isInteger(value.weekday) && value.weekday >= 0 && value.weekday <= 6 ? value.weekday : date.getDay();
-  if (clean.frequency === 'monthly' || clean.frequency === 'yearly') clean.day = Number.isInteger(value.day) && value.day >= 1 && value.day <= 31 ? value.day : date.getDate();
+  const byWeekday = clean.frequency === 'monthly' && value.monthMode === 'weekday';
+  if (clean.frequency === 'weekly' || byWeekday) clean.weekday = Number.isInteger(value.weekday) && value.weekday >= 0 && value.weekday <= 6 ? value.weekday : date.getDay();
+  if (byWeekday) {
+    clean.monthMode = 'weekday';
+    clean.ordinal = MONTHLY_REPEAT_ORDINALS.some(([n]) => n === value.ordinal) ? value.ordinal : Math.ceil(date.getDate() / 7);
+  }
+  if ((clean.frequency === 'monthly' && !byWeekday) || clean.frequency === 'yearly') clean.day = Number.isInteger(value.day) && value.day >= 1 && value.day <= 31 ? value.day : date.getDate();
   if (clean.frequency === 'yearly') {
     clean.month = Number.isInteger(value.month) && value.month >= 1 && value.month <= 12 ? value.month : date.getMonth() + 1;
     clean.day = Math.min(clean.day, new Date(2024, clean.month, 0).getDate());
@@ -2255,13 +2263,34 @@ function normalizeMonthlyRepeat(value, anchorKey, stopBefore) {
   if (typeof stopBefore === 'string' && validDateKey(stopBefore) && stopBefore >= anchorKey) clean.stopBefore = stopBefore;
   return clean;
 }
+// Resolve one month's occurrence using a single calendar calculation for rendering, search and export.
+function monthlyRepeatCandidate(repeat, year, month) {
+  if (repeat.frequency === 'yearly' && month + 1 !== repeat.month) return null;
+  let candidate;
+  if (repeat.frequency === 'monthly' && repeat.monthMode === 'weekday') {
+    if (repeat.ordinal === -1) {
+      candidate = new Date(year, month + 1, 0);
+      candidate.setDate(candidate.getDate() - (candidate.getDay() - repeat.weekday + 7) % 7);
+    } else {
+      const first = new Date(year, month, 1);
+      const day = 1 + (repeat.weekday - first.getDay() + 7) % 7 + 7 * (repeat.ordinal - 1);
+      candidate = new Date(year, month, day);
+    }
+  } else {
+    candidate = new Date(year, month, repeat.day);
+  }
+  // A fifth weekday (or the 31st) may not exist. Skip rather than roll into the next month.
+  return candidate.getMonth() === month ? candidate : null;
+}
 function monthlyRepeatMatches(repeat, anchorKey, dateKey) {
   if (dateKey < anchorKey || (repeat.stopBefore && dateKey >= repeat.stopBefore)) return false;
   const d = monthlyDateFromKey(dateKey);
   if (repeat.frequency === 'daily') return true;
   if (repeat.frequency === 'weekly') return d.getDay() === repeat.weekday;
-  if (repeat.frequency === 'monthly') return d.getDate() === repeat.day;
-  if (repeat.frequency === 'yearly') return d.getMonth() + 1 === repeat.month && d.getDate() === repeat.day;
+  if (repeat.frequency === 'monthly' || repeat.frequency === 'yearly') {
+    const candidate = monthlyRepeatCandidate(repeat, d.getFullYear(), d.getMonth());
+    return candidate !== null && candidate.getDate() === d.getDate();
+  }
   return false;
 }
 function monthlyRecurringEntries(monthly) {
@@ -2281,7 +2310,9 @@ function monthlyRepeatLabel(repeat) {
   if (!repeat) return '';
   let text = {daily:'매일', weekly:'매주', monthly:'매월', yearly:'매년'}[repeat.frequency] || '';
   if (repeat.frequency === 'weekly') text += ' ' + MONTHLY_REPEAT_WEEKDAYS[repeat.weekday] + '요일';
-  if (repeat.frequency === 'monthly') text += ' ' + repeat.day + '일';
+  if (repeat.frequency === 'monthly') text += repeat.monthMode === 'weekday'
+    ? ' ' + MONTHLY_REPEAT_ORDINALS.find(([n]) => n === repeat.ordinal)[1] + ' ' + MONTHLY_REPEAT_WEEKDAYS[repeat.weekday] + '요일'
+    : ' ' + repeat.day + '일';
   if (repeat.frequency === 'yearly') text += ' ' + repeat.month + '월 ' + repeat.day + '일';
   return text + (repeat.time ? ' ' + repeat.time : '') + (repeat.stopBefore ? ' · ' + repeat.stopBefore.replace(/-/g, '.') + '부터 중단' : '');
 }
@@ -2305,11 +2336,10 @@ function firstMonthlyOccurrence(repeat, anchorKey, fromKey = anchorKey, toKey = 
   // Try month boundaries rather than every day, including leap years and short months.
   let year = d.getFullYear(), month = d.getMonth();
   for (let i = 0; i <= 96; i++) {
-    const candidate = new Date(year, month, repeat.day);
-    const dateKey = fmt(candidate);
-    if (candidate.getMonth() === month && dateKey >= start &&
-      (repeat.frequency === 'monthly' || month + 1 === repeat.month)) {
-      return !toKey || dateKey <= toKey ? dateKey : null;
+    const candidate = monthlyRepeatCandidate(repeat, year, month);
+    if (candidate) {
+      const dateKey = fmt(candidate);
+      if (dateKey >= start) return !toKey || dateKey <= toKey ? dateKey : null;
     }
     month++;
     if (month === 12) { month = 0; year++; }
@@ -2330,10 +2360,11 @@ function lastMonthlyOccurrence(repeat, anchorKey, toKey) {
   }
   let year = d.getFullYear(), month = d.getMonth();
   for (let i = 0; i <= 96; i++) {
-    const candidate = new Date(year, month, repeat.day);
-    const key = fmt(candidate);
-    if (candidate.getMonth() === month && key <= toKey &&
-      (repeat.frequency === 'monthly' || month + 1 === repeat.month)) return key >= anchorKey ? key : null;
+    const candidate = monthlyRepeatCandidate(repeat, year, month);
+    if (candidate) {
+      const key = fmt(candidate);
+      if (key <= toKey) return key >= anchorKey ? key : null;
+    }
     month--;
     if (month < 0) { month = 11; year--; }
   }
@@ -6123,7 +6154,11 @@ function monthlyRepeatFieldsHtml(repeat, anchorKey) {
   const weekday = r.weekday ?? date.getDay();
   const day = r.day ?? date.getDate();
   const month = r.month ?? date.getMonth()+1;
+  const monthMode = r.monthMode === 'weekday' ? 'weekday' : 'day';
+  const ordinal = r.ordinal ?? Math.ceil(date.getDate() / 7);
   return `<label>주기<select class="cal-repeat-frequency">${repeatOptions([['daily','매일'],['weekly','매주'],['monthly','매월'],['yearly','매년']],r.frequency)}</select></label>
+    <label class="cal-repeat-detail cal-repeat-month-mode">방식<select class="cal-repeat-month-mode-value">${repeatOptions([['day','날짜 기준'],['weekday','요일 기준']],monthMode)}</select></label>
+    <label class="cal-repeat-detail cal-repeat-ordinal">몇 번째<select class="cal-repeat-ordinal-value">${repeatOptions(MONTHLY_REPEAT_ORDINALS,ordinal)}</select></label>
     <label class="cal-repeat-detail cal-repeat-weekday">요일<select class="cal-repeat-weekday-value">${repeatOptions([1,2,3,4,5,6,0].map(v=>[v,MONTHLY_REPEAT_WEEKDAYS[v]+'요일']),weekday)}</select></label>
     <label class="cal-repeat-month">월<select class="cal-repeat-month-value">${repeatOptions(Array.from({length:12},(_,i)=>[i+1,(i+1)+'월']),month)}</select></label>
     <label class="cal-repeat-detail cal-repeat-day">날짜<select class="cal-repeat-day-value">${repeatOptions(Array.from({length:31},(_,i)=>[i+1,(i+1)+'일']),day)}</select></label>
@@ -6131,9 +6166,12 @@ function monthlyRepeatFieldsHtml(repeat, anchorKey) {
 }
 function updateMonthlyRepeatFields(fields) {
   const frequency = fields.querySelector('.cal-repeat-frequency').value;
-  fields.querySelector('.cal-repeat-weekday').hidden = frequency !== 'weekly';
+  const monthlyByWeekday = frequency === 'monthly' && fields.querySelector('.cal-repeat-month-mode-value').value === 'weekday';
+  fields.querySelector('.cal-repeat-month-mode').hidden = frequency !== 'monthly';
+  fields.querySelector('.cal-repeat-ordinal').hidden = !monthlyByWeekday;
+  fields.querySelector('.cal-repeat-weekday').hidden = frequency !== 'weekly' && !monthlyByWeekday;
   fields.querySelector('.cal-repeat-month').hidden = frequency !== 'yearly';
-  fields.querySelector('.cal-repeat-day').hidden = !['monthly','yearly'].includes(frequency);
+  fields.querySelector('.cal-repeat-day').hidden = frequency !== 'yearly' && !(frequency === 'monthly' && !monthlyByWeekday);
   // For yearly recurrence, prevent impossible month/day combinations; Feb 29 is allowed.
   const dayInput = fields.querySelector('.cal-repeat-day-value');
   const month = Number(fields.querySelector('.cal-repeat-month-value').value);
@@ -6145,12 +6183,15 @@ function updateMonthlyRepeatFields(fields) {
 function initMonthlyRepeatFields(fields, repeat, anchorKey) {
   fields.innerHTML = monthlyRepeatFieldsHtml(repeat, anchorKey);
   fields.querySelector('.cal-repeat-frequency').addEventListener('change', () => updateMonthlyRepeatFields(fields));
+  fields.querySelector('.cal-repeat-month-mode-value').addEventListener('change', () => updateMonthlyRepeatFields(fields));
   fields.querySelector('.cal-repeat-month-value').addEventListener('change', () => updateMonthlyRepeatFields(fields));
   updateMonthlyRepeatFields(fields);
 }
 function readMonthlyRepeatFields(fields, anchorKey) {
   return normalizeMonthlyRepeat({
     frequency: fields.querySelector('.cal-repeat-frequency').value,
+    monthMode: fields.querySelector('.cal-repeat-month-mode-value').value,
+    ordinal: Number(fields.querySelector('.cal-repeat-ordinal-value').value),
     weekday: Number(fields.querySelector('.cal-repeat-weekday-value').value),
     day: Number(fields.querySelector('.cal-repeat-day-value').value),
     month: Number(fields.querySelector('.cal-repeat-month-value').value),

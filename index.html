@@ -2211,6 +2211,7 @@ const FIREBASE_CONFIG = {
   appId: '1:290748819739:web:51b10a1b5cead61a5e8bbe'
 };
 const CLOUD_SCHEMA_VERSION = 2;
+const CLOUD_SYNC_SAFETY_VERSION = "explicit-delete-v1";
 const CLOUD_COLLECTIONS = ['daily', 'weekly', 'monthly', 'reminders'];
 
 let firebaseAuth = null;
@@ -2538,7 +2539,7 @@ function sameIgnoringTaskOrder(a, b) {
   const { manualOrder: bOrder, ...bFields } = b;
   return sameJson(aFields, bFields);
 }
-function mergeItemArraysThreeWay(baseItems, localItems, remoteItems) {
+function mergeItemArraysThreeWay(baseItems, localItems, remoteItems, canDelete = () => false) {
   const toMap = items => new Map((items || []).filter(item => item && item.id).map(item => [item.id, item]));
   const baseMap = toMap(baseItems);
   const localMap = toMap(localItems);
@@ -2556,7 +2557,10 @@ function mergeItemArraysThreeWay(baseItems, localItems, remoteItems) {
     const remote = remoteMap.get(id);
     let chosen;
 
-    if (sameJson(local, base)) chosen = remote;
+    // A missing local record is not evidence of a deletion. Only an explicit UI action
+    // may remove a server record; incomplete/stale local snapshots cannot do so.
+    if (!local && remote && !canDelete(id)) chosen = remote;
+    else if (sameJson(local, base)) chosen = remote;
     else if (sameJson(remote, base) || sameJson(local, remote)) chosen = local;
     else if (!local && remote) chosen = base && !sameIgnoringTaskOrder(remote, base) ? remote : undefined;
     else if (local && !remote) chosen = base && !sameIgnoringTaskOrder(local, base) ? local : undefined;
@@ -2578,27 +2582,37 @@ function mergeItemArraysThreeWay(baseItems, localItems, remoteItems) {
         }
       }
     }
-    if (chosen) result.push(cloneJson(chosen));
+    if (chosen) {
+      const safe = cloneJson(chosen);
+      if (local && remote && (local.subnotes || remote.subnotes || (base && base.subnotes))) {
+        const subnotes = mergeItemArraysThreeWay(base && base.subnotes, local.subnotes, remote.subnotes,
+          subId => canDelete(id, subId));
+        if (subnotes.length) safe.subnotes = subnotes;
+        else delete safe.subnotes;
+      }
+      result.push(safe);
+    }
   });
   return result.concat(conflictCopies);
 }
 
-function mergeArrayMapThreeWay(baseMap, localMap, remoteMap) {
+function mergeArrayMapThreeWay(baseMap, localMap, remoteMap, canDelete = () => false) {
   const result = {};
   const keys = new Set([
     ...Object.keys(baseMap || {}), ...Object.keys(localMap || {}), ...Object.keys(remoteMap || {})
   ]);
   keys.forEach(key => {
-    const merged = mergeItemArraysThreeWay(baseMap && baseMap[key], localMap && localMap[key], remoteMap && remoteMap[key]);
+    const merged = mergeItemArraysThreeWay(baseMap && baseMap[key], localMap && localMap[key], remoteMap && remoteMap[key], (id, subId) => canDelete(key, id, subId));
     if (merged.length) result[key] = merged;
   });
   return result;
 }
 
-function mergeTextThreeWay(baseValue, localValue, remoteValue) {
+function mergeTextThreeWay(baseValue, localValue, remoteValue, allowClear = false) {
   const base = typeof baseValue === 'string' ? baseValue : '';
   const local = typeof localValue === 'string' ? localValue : '';
   const remote = typeof remoteValue === 'string' ? remoteValue : '';
+  if (!local && remote && !allowClear) return remote;
   if (local === base) return remote;
   if (remote === base || local === remote) return local;
   if (!local) return remote;
@@ -2606,26 +2620,26 @@ function mergeTextThreeWay(baseValue, localValue, remoteValue) {
   return `${remote}\n\n--- 다른 기기에서 작성한 내용 ---\n${local}`;
 }
 
-function mergeTextMapThreeWay(baseMap, localMap, remoteMap) {
+function mergeTextMapThreeWay(baseMap, localMap, remoteMap, canClear = () => false) {
   const result = {};
   const keys = new Set([
     ...Object.keys(baseMap || {}), ...Object.keys(localMap || {}), ...Object.keys(remoteMap || {})
   ]);
   keys.forEach(key => {
-    const merged = mergeTextThreeWay(baseMap && baseMap[key], localMap && localMap[key], remoteMap && remoteMap[key]);
+    const merged = mergeTextThreeWay(baseMap && baseMap[key], localMap && localMap[key], remoteMap && remoteMap[key], canClear(key));
     if (merged) result[key] = merged;
   });
   return result;
 }
 
-function mergeSettingsThreeWay(baseValue, localValue, remoteValue) {
+function mergeSettingsThreeWay(baseValue, localValue, remoteValue, intents = {}) {
   const defaults = emptyCloudSnapshot().settings;
   const base = { ...defaults, ...(baseValue || {}) };
   const local = { ...defaults, ...(localValue || {}) };
   const remote = { ...defaults, ...(remoteValue || {}) };
   const result = {};
   Object.keys(defaults).forEach(key => {
-    if (key === 'sideMemoList') result[key] = mergeItemArraysThreeWay(base[key], local[key], remote[key]);
+    if (key === 'sideMemoList') result[key] = mergeItemArraysThreeWay(base[key], local[key], remote[key], id => hasCloudDeleteIntent(intents, 'sideMemoList', '', id));
     else if (sameJson(local[key], base[key])) result[key] = remote[key];
     else if (sameJson(remote[key], base[key]) || sameJson(local[key], remote[key])) result[key] = local[key];
     else result[key] = local[key];
@@ -2633,17 +2647,17 @@ function mergeSettingsThreeWay(baseValue, localValue, remoteValue) {
   return result;
 }
 
-function mergeSnapshotsThreeWay(baseValue, localValue, remoteValue) {
+function mergeSnapshotsThreeWay(baseValue, localValue, remoteValue, intents = readCloudDeletionIntents()) {
   const base = normalizeCloudSnapshot(baseValue);
   const local = normalizeCloudSnapshot(localValue);
   const remote = normalizeCloudSnapshot(remoteValue);
   const result = emptyCloudSnapshot();
   CLOUD_COLLECTIONS.forEach(name => {
-    result[name] = mergeArrayMapThreeWay(base[name], local[name], remote[name]);
+    result[name] = mergeArrayMapThreeWay(base[name], local[name], remote[name], (key, id, subId) => hasCloudDeleteIntent(intents, name, key, id, subId));
   });
-  result.notes.daily = mergeTextMapThreeWay(base.notes.daily, local.notes.daily, remote.notes.daily);
-  result.notes.weekly = mergeTextMapThreeWay(base.notes.weekly, local.notes.weekly, remote.notes.weekly);
-  result.settings = mergeSettingsThreeWay(base.settings, local.settings, remote.settings);
+  result.notes.daily = mergeTextMapThreeWay(base.notes.daily, local.notes.daily, remote.notes.daily, key => hasCloudDeleteIntent(intents, "notes.daily", key));
+  result.notes.weekly = mergeTextMapThreeWay(base.notes.weekly, local.notes.weekly, remote.notes.weekly, key => hasCloudDeleteIntent(intents, "notes.weekly", key));
+  result.settings = mergeSettingsThreeWay(base.settings, local.settings, remote.settings, intents);
   return normalizeCloudSnapshot(result);
 }
 
@@ -2668,6 +2682,67 @@ function mergeSnapshotsForFirstMigration(localValue, remoteValue) {
     sideMemoList: mergeItemArrays(local.settings.sideMemoList, remote.settings.sideMemoList)
   };
   return result;
+}
+
+// Local, account-scoped deletion journal. Older app versions have no journal; their
+// stale outboxes therefore cannot authorize deleting any server records after upgrade.
+function cloudDeletionIntentKey(userName) {
+  return userScopedKey('dashboardCloudDeletionIntents:', userName);
+}
+function cloudDeleteId(kind, dateKey = '', id = '', subId = '') {
+  return JSON.stringify([kind, dateKey, id, subId || '']);
+}
+function hasCloudDeleteIntent(intents, kind, dateKey = '', id = '', subId = '') {
+  return Boolean(intents && Object.prototype.hasOwnProperty.call(intents, cloudDeleteId(kind, dateKey, id, subId)));
+}
+function readCloudDeletionIntents(userName = currentUser) {
+  if (!userName) return {};
+  try {
+    const value = JSON.parse(localStorage.getItem(cloudDeletionIntentKey(userName)) || '{}');
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch (_) { return {}; }
+}
+function saveCloudDeletionIntents(intents, userName = currentUser) {
+  if (!userName || isDemoUser(userName)) return;
+  try {
+    const key = cloudDeletionIntentKey(userName);
+    if (Object.keys(intents).length) localStorage.setItem(key, JSON.stringify(intents));
+    else localStorage.removeItem(key);
+  } catch (error) { console.warn('Deletion journal not saved; server data protected.', error); }
+}
+function acknowledgeCloudDeletionIntents(committed, userName = currentUser) {
+  const remaining = readCloudDeletionIntents(userName);
+  Object.entries(committed || {}).forEach(([key, token]) => {
+    if (remaining[key] === token) delete remaining[key];
+  });
+  saveCloudDeletionIntents(remaining, userName);
+}
+function recordCloudRemovals(beforeValue, afterValue, userName = currentUser) {
+  if (!beforeValue || !userName || isDemoUser(userName)) return;
+  const before = normalizeCloudSnapshot(beforeValue);
+  const after = normalizeCloudSnapshot(afterValue);
+  const intents = readCloudDeletionIntents(userName);
+  function mark(kind, key, id = '', subId = '') {
+    intents[cloudDeleteId(kind, key, id, subId)] = nextId();
+  }
+  function compareItems(kind, key, oldItems, newItems) {
+    const byId = new Map((newItems || []).map(item => [item.id, item]));
+    (oldItems || []).forEach(item => {
+      const updated = byId.get(item.id);
+      if (!updated) mark(kind, key, item.id);
+      else if (item.subnotes) {
+        const subIds = new Set((updated.subnotes || []).map(sub => sub.id));
+        item.subnotes.forEach(sub => { if (!subIds.has(sub.id)) mark(kind, key, item.id, sub.id); });
+      }
+    });
+  }
+  CLOUD_COLLECTIONS.forEach(kind => Object.keys(before[kind]).forEach(key =>
+    compareItems(kind, key, before[kind][key], after[kind][key])));
+  ['daily', 'weekly'].forEach(kind => Object.keys(before.notes[kind]).forEach(key => {
+    if (before.notes[kind][key] && !after.notes[kind][key]) mark('notes.' + kind, key);
+  }));
+  compareItems('sideMemoList', '', before.settings.sideMemoList, after.settings.sideMemoList);
+  saveCloudDeletionIntents(intents, userName);
 }
 
 function cloudMigrationKey(userName) {
@@ -2725,6 +2800,7 @@ function persistCloudBase(snapshotValue, userName = currentUser) {
 function clearCloudOutbox(userName = currentUser) {
   if (!userName) return;
   try { localStorage.removeItem(cloudOutboxKey(userName)); } catch (_) {}
+  saveCloudDeletionIntents({}, userName);
 }
 
 function firestoreUserRoot(uidValue = cloudUid) {
@@ -2734,13 +2810,13 @@ function firestoreUserRoot(uidValue = cloudUid) {
 async function readCloudSnapshot(uidValue) {
   const root = firestoreUserRoot(uidValue);
   const [dailySnap, weeklySnap, monthlySnap, reminderSnap, noteSnap, settingsDoc, metaDoc] = await Promise.all([
-    root.collection('daily').get(),
-    root.collection('weekly').get(),
-    root.collection('monthly').get(),
-    root.collection('reminders').get(),
-    root.collection('notes').get(),
-    root.collection('settings').doc('dashboard').get(),
-    root.collection('meta').doc('sync').get()
+    root.collection('daily').get({ source: 'server' }),
+    root.collection('weekly').get({ source: 'server' }),
+    root.collection('monthly').get({ source: 'server' }),
+    root.collection('reminders').get({ source: 'server' }),
+    root.collection('notes').get({ source: 'server' }),
+    root.collection('settings').doc('dashboard').get({ source: 'server' }),
+    root.collection('meta').doc('sync').get({ source: 'server' })
   ]);
   const result = emptyCloudSnapshot();
   [[dailySnap, 'daily'], [weeklySnap, 'weekly'], [monthlySnap, 'monthly'], [reminderSnap, 'reminders']]
@@ -2789,7 +2865,7 @@ function applyCommittedOperation(snapshot, operation, value) {
   }
 }
 
-async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initialize = false) {
+async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initialize = false, intents = readCloudDeletionIntents()) {
   const previous = normalizeCloudSnapshot(previousValue);
   const next = normalizeCloudSnapshot(nextValue);
   const committed = normalizeCloudSnapshot(next);
@@ -2835,7 +2911,7 @@ async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initia
         let value;
         if (operation.valueKind === 'items') {
           const serverItems = Array.isArray(data.items) ? data.items : [];
-          value = mergeItemArraysThreeWay(operation.previousValue || [], operation.nextValue || [], serverItems);
+          value = mergeItemArraysThreeWay(operation.previousValue || [], operation.nextValue || [], serverItems, (id, subId) => hasCloudDeleteIntent(intents, operation.collectionName, operation.key, id, subId));
           if (value.length) {
             transaction.set(operation.ref, {
               items: cloneJson(value),
@@ -2845,7 +2921,7 @@ async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initia
           } else transaction.delete(operation.ref);
         } else if (operation.valueKind === 'note') {
           const serverText = typeof data.text === 'string' ? data.text : '';
-          value = mergeTextThreeWay(operation.previousValue || '', operation.nextValue || '', serverText);
+          value = mergeTextThreeWay(operation.previousValue || '', operation.nextValue || '', serverText, hasCloudDeleteIntent(intents, 'notes.' + operation.noteKind, operation.key));
           if (value) {
             transaction.set(operation.ref, {
               kind: operation.noteKind,
@@ -2859,7 +2935,7 @@ async function writeCloudSnapshotDiff(uidValue, previousValue, nextValue, initia
           const serverSettings = { ...data };
           delete serverSettings.updatedAt;
           delete serverSettings.schemaVersion;
-          value = mergeSettingsThreeWay(operation.previousValue, operation.nextValue, serverSettings);
+          value = mergeSettingsThreeWay(operation.previousValue, operation.nextValue, serverSettings, intents);
           transaction.set(operation.ref, {
             ...cloneJson(value),
             updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -2948,7 +3024,7 @@ function applyCloudSnapshot(snapshotValue) {
 }
 
 function handleRemoteCloudSnapshot(remoteValue, fromCache = false) {
-  if (!cloudStarted || !cloudUid) return;
+  if (!cloudStarted || !cloudUid || fromCache) return;
   const remote = normalizeCloudSnapshot(remoteValue);
   if (cloudLastSnapshot && sameJson(remote, cloudLastSnapshot)) {
     if (!fromCache && !cloudWriteRunning && !cloudPendingSnapshot) {
@@ -3059,8 +3135,11 @@ async function flushCloudWrites() {
       const next = normalizeCloudSnapshot(cloudPendingSnapshot);
       cloudPendingSnapshot = null;
       const previous = normalizeCloudSnapshot(cloudLastSnapshot || emptyCloudSnapshot());
-      const committed = await writeCloudSnapshotDiff(cloudUid, previous, next, false);
+      const userAtWrite = currentUser;
+      const intents = readCloudDeletionIntents(userAtWrite);
+      const committed = await writeCloudSnapshotDiff(cloudUid, previous, next, false, intents);
       if (serial !== cloudSessionSerial || !cloudUid) return;
+      acknowledgeCloudDeletionIntents(intents, userAtWrite);
       cloudLastSnapshot = normalizeCloudSnapshot(committed);
       persistCloudBase(cloudLastSnapshot);
 
@@ -3131,16 +3210,18 @@ async function startCloudSync(userName) {
     if (serial !== cloudSessionSerial) return false;
     const local = currentCloudSnapshot();
     const storedBase = readCloudBase(userName);
-    let storedOutbox = readCloudOutbox(userName);
-    if (!storedOutbox && storedBase && !sameJson(local, storedBase)) storedOutbox = local;
+    // Do not infer edits/deletions merely because local storage differs from the last
+    // server snapshot. Only a saved outbox represents a pending edit.
+    const storedOutbox = readCloudOutbox(userName);
+    const intents = readCloudDeletionIntents(userName);
     let target = remoteResult.snapshot;
     const migrationDone = localStorage.getItem(cloudMigrationKey(userName)) === 'yes';
 
     if (!remoteResult.initialized) {
-      target = storedOutbox || local;
+      target = mergeSnapshotsForFirstMigration(storedOutbox || local, remoteResult.snapshot);
     } else if (storedOutbox) {
       target = storedBase
-        ? mergeSnapshotsThreeWay(storedBase, storedOutbox, remoteResult.snapshot)
+        ? mergeSnapshotsThreeWay(storedBase, storedOutbox, remoteResult.snapshot, intents)
         : mergeSnapshotsForFirstMigration(storedOutbox, remoteResult.snapshot);
     } else if ((!migrationDone || !storedBase) && snapshotHasContent(local)) {
       target = mergeSnapshotsForFirstMigration(local, remoteResult.snapshot);
@@ -3152,8 +3233,10 @@ async function startCloudSync(userName) {
         cloudUid,
         remoteResult.initialized ? remoteResult.snapshot : emptyCloudSnapshot(),
         target,
-        !remoteResult.initialized
+        !remoteResult.initialized,
+        intents
       );
+      acknowledgeCloudDeletionIntents(intents, userName);
     }
     localStorage.setItem(cloudMigrationKey(userName), 'yes');
     if (serial !== cloudSessionSerial) return false;
@@ -3260,7 +3343,8 @@ window.addEventListener('online', () => {
   if (isDemoUser(currentUser)) return;
   if (cloudStarted) {
     setSyncStatus('syncing', '재연결 중', '인터넷이 다시 연결되어 저장 대기 중인 내용을 동기화합니다.');
-    queueCloudSnapshot(currentCloudSnapshot(), 50);
+    const pending = readCloudOutbox() || cloudPendingSnapshot;
+    if (pending) queueCloudSnapshot(pending, 50);
   } else if (currentUser) {
     void resumeCloudSession(currentUser);
   } else {
@@ -3324,7 +3408,7 @@ function persistLocalStateNow(userId = currentUser) {
   }
 }
 
-function scheduleSave() {
+function scheduleSave(beforeExplicitRemoval = null) {
   if (!currentUser) return;
   const userAtSave = currentUser;
   persistLocalStateNow(userAtSave);
@@ -3333,6 +3417,7 @@ function scheduleSave() {
   scheduleWindowsReminderSync();
   if (!cloudApplying && currentUser === userAtSave) {
     const snapshot = currentCloudSnapshot();
+    if (beforeExplicitRemoval) recordCloudRemovals(beforeExplicitRemoval, snapshot, userAtSave);
     persistCloudOutbox(snapshot, userAtSave);
     queueCloudSnapshot(snapshot, 350);
   }
@@ -3997,7 +4082,6 @@ switchUserLink.addEventListener('click', async () => {
   clearTimeout(cloudSaveTimer);
   clearTimeout(cloudRetryTimer);
   if (!demoLogout) {
-    persistCloudOutbox(currentCloudSnapshot(), currentUser);
     await Promise.race([flushCloudWrites(), new Promise(resolve => setTimeout(resolve, 1500))]);
   }
   cloudSessionSerial += 1;
@@ -4346,6 +4430,7 @@ importDataInput.addEventListener('change', async () => {
     const ownerText = parsed.user && parsed.user !== currentUser ? `\n백업 계정: ${parsed.user}` : '';
     if (!window.confirm(`현재 대시보드 내용을 이 백업으로 교체할까요?${ownerText}\n교체 전 현재 데이터도 먼저 백업하는 것을 권장합니다.`)) return;
 
+    const beforeRemoval = currentCloudSnapshot();
     cloudApplying = true;
     state.daily = cloneJson(imported.daily);
     state.weekly = cloneJson(imported.weekly);
@@ -4365,7 +4450,7 @@ importDataInput.addEventListener('change', async () => {
     updateWeekendToggle();
     cloudApplying = false;
     renderAll();
-    scheduleSave();
+    scheduleSave(beforeRemoval);
     setSyncStatus(cloudStarted ? 'syncing' : 'offline', cloudStarted ? '복원 중' : '로컬 복원됨',
       cloudStarted ? '백업 내용을 Firebase와 동기화하고 있습니다.' : '백업 내용을 이 기기에 복원했습니다.');
   } catch (error) {
@@ -4505,12 +4590,13 @@ function renderReminderPopover() {
 
   remindList.querySelectorAll('.rm-del').forEach(el => {
     el.addEventListener('click', () => {
+      const beforeRemoval = currentCloudSnapshot();
       pushUndoSnapshot();
       reminders[todayStr] = (reminders[todayStr] || []).filter(r => r.id !== el.dataset.id);
       syncMobileReminderSchedule();
       renderReminderPopover();
       updateBellDot();
-      scheduleSave();
+      scheduleSave(beforeRemoval);
     });
   });
 }
@@ -4885,10 +4971,11 @@ function renderDaily() {
   });
   dailyList.querySelectorAll('.del-btn').forEach(el => {
     el.addEventListener('click', () => {
+      const beforeRemoval = currentCloudSnapshot();
       pushUndoSnapshot();
       state.daily[key] = state.daily[key].filter(t => t.id !== el.dataset.id);
       renderDaily();
-      scheduleSave();
+      scheduleSave(beforeRemoval);
     });
   });
   dailyList.querySelectorAll('.edit-btn').forEach(el => {
@@ -4946,10 +5033,11 @@ function renderDaily() {
     el.addEventListener('click', () => {
       const task = items.find(t => t.id === el.dataset.parent);
       if (!task || !task.subnotes) return;
+      const beforeRemoval = currentCloudSnapshot();
       pushUndoSnapshot();
       task.subnotes = task.subnotes.filter(sn => sn.id !== el.dataset.subid);
       renderDaily();
-      scheduleSave();
+      scheduleSave(beforeRemoval);
     });
   });
   dailyList.querySelectorAll('.subnote-edit-btn').forEach(el => {
@@ -5191,10 +5279,11 @@ function renderWeekly() {
   });
   weeklyList.querySelectorAll('.del-btn').forEach(el => {
     el.addEventListener('click', () => {
+      const beforeRemoval = currentCloudSnapshot();
       pushUndoSnapshot();
       state.weekly[key] = state.weekly[key].filter(w => w.id !== el.dataset.id);
       renderWeekly();
-      scheduleSave();
+      scheduleSave(beforeRemoval);
     });
   });
   weeklyList.querySelectorAll('.move-week-btn').forEach(el => {
@@ -5234,10 +5323,11 @@ function renderWeekly() {
     el.addEventListener('click', () => {
       const w = items.find(x => x.id === el.dataset.parent);
       if (!w || !w.subnotes) return;
+      const beforeRemoval = currentCloudSnapshot();
       pushUndoSnapshot();
       w.subnotes = w.subnotes.filter(sn => sn.id !== el.dataset.subid);
       renderWeekly();
-      scheduleSave();
+      scheduleSave(beforeRemoval);
     });
   });
   weeklyList.querySelectorAll('.subnote-edit-btn').forEach(el => {
@@ -5620,13 +5710,14 @@ function moveWeeklyToWeek(sourceWeekKey, weeklyId, targetWeekKey) {
   const idx = list.findIndex(w => w.id === weeklyId);
   if (idx === -1) return;
   const w = list[idx];
+  const beforeRemoval = currentCloudSnapshot();
 
   state.weekly[targetWeekKey] = state.weekly[targetWeekKey] || [];
   state.weekly[targetWeekKey].push(withAppendedTaskOrder(state.weekly[targetWeekKey], { id: nextId(), text: w.text, done: false }));
 
   list.splice(idx, 1);
   renderWeekly();
-  scheduleSave();
+  scheduleSave(beforeRemoval);
 }
 
 function saveWeeklyEdit(weekKey, weeklyId) {
@@ -5868,6 +5959,7 @@ function renderCalEvents() {
 
   calEventList.querySelectorAll('.del-btn').forEach(el => {
     el.addEventListener('click', () => {
+      const beforeRemoval = currentCloudSnapshot();
       pushUndoSnapshot();
       const idx = Number(el.dataset.idx);
       const removed = state.monthly[dStr][idx];
@@ -5876,7 +5968,7 @@ function renderCalEvents() {
       renderCalendar();
       renderDaily();
       renderWeekly();
-      scheduleSave();
+      scheduleSave(beforeRemoval);
     });
   });
 
@@ -5949,12 +6041,14 @@ function renderWeeklyNote() {
 }
 
 dailyNoteEl.addEventListener('input', () => {
+  const beforeRemoval = dailyNoteEl.value ? null : currentCloudSnapshot();
   state.notes.daily[dailyNoteWeekKey()] = dailyNoteEl.value;
-  scheduleSave();
+  scheduleSave(beforeRemoval);
 });
 weeklyNoteEl.addEventListener('input', () => {
+  const beforeRemoval = weeklyNoteEl.value ? null : currentCloudSnapshot();
   state.notes.weekly[weeklyNoteWeekKey()] = weeklyNoteEl.value;
-  scheduleSave();
+  scheduleSave(beforeRemoval);
 });
 
 // ---------------- Pending 체크리스트 (별도 키에만 저장; 동기화/메모 데이터와 무관) ----------------
@@ -6399,10 +6493,11 @@ function saveSideMemoTitle(memoId) {
 }
 
 function deleteSideMemo(memoId) {
+  const beforeRemoval = currentCloudSnapshot();
   pushUndoSnapshot();
   state.sideMemoList = (state.sideMemoList || []).filter(m => m.id !== memoId);
   renderSideMemoList();
-  scheduleSave();
+  scheduleSave(beforeRemoval);
 }
 
 sideMemoAddBtn.addEventListener('click', addSideMemo);
@@ -7306,7 +7401,7 @@ function checkReminders() {
     if (sameDay(now, dailyCursor)) renderDaily();
     if (bellPopover.classList.contains('open')) renderReminderPopover();
     updateBellDot();
-    scheduleSave();
+    persistLocalStateNow(currentUser);
   }
 }
 setInterval(() => {

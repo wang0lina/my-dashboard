@@ -1036,6 +1036,12 @@
     border-radius: 6px;
     box-shadow: inset 0 0 0 2px var(--accent);
   }
+  @media (min-width: 769px) and (pointer: fine) {
+    :is(#dailyList, #weeklyList) [data-reorder-id] .txt { cursor: grab; user-select: text; -webkit-user-select: text; }
+    .task-reorder-in-progress :is(#dailyList, #weeklyList) [data-reorder-id] .txt { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+  }
+  .task-cross-drop-target { background: var(--accent-bg-soft); box-shadow: inset 0 0 0 2px var(--accent); border-radius: 7px; }
+  .task-drag-preview { position: fixed; z-index: 1000; pointer-events: none; max-width: min(280px, 35vw); padding: 8px 12px; border: 1px solid var(--accent-border); background: #fff; color: var(--accent-text, #333); border-radius: 7px; box-shadow: 0 3px 12px rgba(0,0,0,.18); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .94; }
 
   .task-item {
     display: flex;
@@ -2136,6 +2142,19 @@ function undoLastDelete() {
   const snapshot = undoStack.pop();
   if (!snapshot) return;
   const data = JSON.parse(snapshot);
+  if (data.taskTransfer) {
+    const transfer = data.taskTransfer;
+    const beforeRemoval = currentCloudSnapshot();
+    const result = transferTaskRecord(state, transfer.targetKind, transfer.targetKey, transfer.sourceKind, transfer.sourceKey, transfer.id, transfer);
+    if (!result) {
+      undoStack.push(snapshot);
+      window.alert('이미 업무 상태가 변경되어 이동을 되돌리지 못했습니다. 기존 데이터는 유지됩니다.');
+      return;
+    }
+    renderAll();
+    scheduleSave(beforeRemoval);
+    return;
+  }
   state.daily = data.daily;
   state.weekly = data.weekly;
   state.monthly = data.monthly;
@@ -2516,6 +2535,8 @@ function sanitizeDashboardItem(item, kind, index, dateKey) {
   }
   if (kind === 'daily') {
     clean.category = ['업무', '개인', '약속'].includes(item.category) ? item.category : '업무';
+  } else if (kind === 'weekly' && ['업무', '개인', '약속'].includes(item.category)) {
+    clean.category = item.category;
   }
   return clean;
 }
@@ -4723,6 +4744,18 @@ document.addEventListener('click', (e) => {
   }
 });
 
+function findReminderTask(dateKey, taskId) {
+  const sameDayTask = (state.daily[dateKey] || []).find(t => t.id === taskId);
+  if (sameDayTask) return sameDayTask;
+  // A transferred task keeps its ID and scheduled reminder, even in the weekly panel.
+  for (const kind of ['weekly', 'daily']) {
+    for (const list of Object.values(state[kind] || {})) {
+      const task = list.find(t => t.id === taskId);
+      if (task) return task;
+    }
+  }
+  return null;
+}
 function renderReminderPopover() {
   updateNotificationStatus();
   void refreshWindowsHelperStatus();
@@ -4734,7 +4767,7 @@ function renderReminderPopover() {
   const list = reminders[todayStr] || [];
   remindList.innerHTML = list.length
     ? list.map(r => {
-        const task = todays.find(t => t.id === r.taskId);
+        const task = findReminderTask(todayStr, r.taskId);
         return `<div class="reminder-row">
           <span>⏰ ${r.time} · ${escapeHtml(task ? task.text : '(삭제된 업무)')}</span>
           <span class="rm-del" data-id="${r.id}">삭제</span>
@@ -4808,29 +4841,98 @@ function withAppendedTaskOrder(items, task) {
   if (ordered.length) task.manualOrder = Math.max(...ordered.map(t => t.manualOrder)) + 1;
   return task;
 }
+// Move the actual record (same ID, content, notes, status) without cloning it into a duplicate.
+function transferTaskRecord(data, sourceKind, sourceKey, targetKind, targetKey, taskId, restore = null) {
+  if (!['daily','weekly'].includes(sourceKind) || !['daily','weekly'].includes(targetKind)
+    || sourceKind === targetKind || !validDateKey(sourceKey) || !validDateKey(targetKey)) return null;
+  const source = data[sourceKind][sourceKey] || [];
+  const target = data[targetKind][targetKey] || [];
+  const index = source.findIndex(task => task.id === taskId);
+  if (index < 0 || target.some(task => task.id === taskId)) return null;
+  const oldTask = source[index];
+  const moved = cloneJson(oldTask);
+  const transfer = { sourceKind, sourceKey, targetKind, targetKey, id: taskId, sourceIndex: index,
+    sourceOrder: hasTaskOrder(oldTask) ? oldTask.manualOrder : null, hadCategory: Object.prototype.hasOwnProperty.call(oldTask, 'category') };
+  if (targetKind === 'daily' && !['업무','개인','약속'].includes(moved.category)) moved.category = '업무';
+  if (restore) {
+    // Undo only this move, without restoring/overwriting unrelated task lists.
+    if (restore.sourceOrder === null) delete moved.manualOrder;
+    else moved.manualOrder = restore.sourceOrder;
+    if (targetKind === 'weekly' && !restore.hadCategory && moved.category === '업무') delete moved.category;
+    target.splice(Math.min(restore.sourceIndex, target.length), 0, moved);
+    data[targetKind][targetKey] = target;
+    source.splice(index, 1);
+  } else {
+    const ordered = sortedDashboardTasks(target);
+    const groupRank = taskPriorityGroupRank(taskPriorityGroup(moved));
+    let position = ordered.findIndex(task => taskPriorityGroupRank(taskPriorityGroup(task)) > groupRank);
+    if (position < 0) position = ordered.length;
+    ordered.splice(position, 0, moved);
+    // Assign positions to every destination item so mixed legacy/manual order still appends to the group bottom.
+    ordered.forEach((task, i) => { task.manualOrder = i; });
+    data[targetKind][targetKey] = ordered;
+    source.splice(index, 1);
+  }
+  return transfer;
+}
+function currentTaskListKey(kind) { return fmt(kind === 'daily' ? dailyCursor : weekCursor); }
+function currentTaskList(kind) { return kind === 'daily' ? dailyList : weeklyList; }
+function desktopTaskDrag(event) {
+  return event.pointerType === 'mouse' && window.matchMedia('(min-width: 769px)').matches;
+}
+function crossTaskDropTarget(drag, x, y) {
+  if (!drag.desktop || !window.matchMedia('(min-width: 769px)').matches) return null;
+  const kind = drag.kind === 'daily' ? 'weekly' : 'daily';
+  const list = currentTaskList(kind);
+  const box = (list.closest('.split-main') || list).getBoundingClientRect();
+  if (box.width <= 0 || box.height <= 0 || x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+  return { kind, list, key: currentTaskListKey(kind) };
+}
+function updateCrossDropHighlight(drag, target) {
+  if (drag.dropTarget && (!target || drag.dropTarget.list !== target.list)) drag.dropTarget.list.classList.remove('task-cross-drop-target');
+  drag.dropTarget = target;
+  if (target) target.list.classList.add('task-cross-drop-target');
+}
+function applyCrossTaskDrop(drag, target) {
+  if (!target || drag.key !== currentTaskListKey(drag.kind) || target.key !== drag.otherKey
+    || drag.user !== currentUser) return false;
+  const beforeRemoval = currentCloudSnapshot();
+  const transfer = transferTaskRecord(state, drag.kind, drag.key, target.kind, target.key, drag.row.dataset.reorderId);
+  if (!transfer) return false;
+  undoStack.push(JSON.stringify({ taskTransfer: transfer }));
+  if (undoStack.length > 20) undoStack.shift();
+  // The source removal and destination addition are sent as one explicit saved change.
+  renderAll();
+  scheduleSave(beforeRemoval);
+  if (bellPopover.classList.contains('open')) renderReminderPopover();
+  return true;
+}
 let taskReorder = null;
 let taskReorderSuppressClick = null;
+let taskReorderSuppressContext = null;
 const taskReorderLongPressMs = 380;
 const taskReorderControlSelector = 'input,textarea,button,select,a,[contenteditable],.star-btn,.edit-btn,.del-btn,.subnote-add-btn,.subnote-list,.subnote-input-row,.edit-input-row,.move-week-wrap,.subnote-edit-row';
 function taskReorderRows(list) {
   return Array.from(list.children).filter(row => row.hasAttribute('data-reorder-id'));
 }
-function taskReorderRowAt(list, target) {
+function taskReorderRowAt(list, target, allowSingle = false) {
   if (!(target instanceof Element) || target.closest(taskReorderControlSelector)) return null;
   const row = target.closest('[data-reorder-id]');
   if (!row || row.parentElement !== list) return null;
   const peers = taskReorderRows(list).filter(item => item.dataset.reorderGroup === row.dataset.reorderGroup);
-  return peers.length > 1 ? row : null;
+  return allowSingle || peers.length > 1 ? row : null;
 }
 function beginTaskReorder(list, kind, row, event) {
   if (taskReorder) return;
   const rows = taskReorderRows(list);
   const { clientX: x, clientY: y, pointerId, pointerType } = event;
   const touch = pointerType === 'touch' || pointerType === 'pen';
+  const desktop = desktopTaskDrag(event);
   taskReorder = {
-    list, kind, row, rows, group: row.dataset.reorderGroup, startX: x, startY: y, x, y, pointerId, touch,
-    key: fmt(kind === 'daily' ? dailyCursor : weekCursor),
-    user: currentUser, active: false, scrolling: false, timer: null, frame: null
+    list, kind, row, rows, group: row.dataset.reorderGroup, startX: x, startY: y, x, y, pointerId, touch, desktop,
+    buttonMask: desktop ? 2 : 1, key: currentTaskListKey(kind),
+    otherKey: currentTaskListKey(kind === 'daily' ? 'weekly' : 'daily'),
+    user: currentUser, active: false, scrolling: false, timer: null, frame: null, dropTarget: null, preview: null
   };
   // 이동하는 행 대신 고정된 리스트에서 포인터를 계속 받는다. 행을 재배치해도 캡처가 끊기지 않는다.
   try { list.setPointerCapture(pointerId); } catch (_) {}
@@ -4852,6 +4954,14 @@ function activateTaskReorder(drag) {
   drag.list.classList.add('task-reorder-active');
   drag.row.classList.add('task-reorder-dragging');
   document.body.classList.add('task-reorder-in-progress');
+  if (drag.desktop) {
+    const preview = document.createElement('div');
+    preview.className = 'task-drag-preview';
+    preview.textContent = drag.row.querySelector('.txt')?.textContent || '';
+    preview.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(preview);
+    drag.preview = preview;
+  }
   if (drag.touch && navigator.vibrate) {
     try { navigator.vibrate(20); } catch (_) {}
   }
@@ -4877,6 +4987,15 @@ function activateTaskReorder(drag) {
 function moveTaskReorder(drag, x, y) {
   drag.x = x;
   drag.y = y;
+  if (drag.desktop) {
+    if (drag.preview) {
+      drag.preview.style.left = Math.max(4, Math.min(x + 12, window.innerWidth - drag.preview.offsetWidth - 4)) + 'px';
+      drag.preview.style.top = Math.max(4, Math.min(y + 12, window.innerHeight - drag.preview.offsetHeight - 4)) + 'px';
+    }
+    const target = crossTaskDropTarget(drag, x, y);
+    updateCrossDropHighlight(drag, target);
+    if (target) return;
+  }
   const rect = drag.list.getBoundingClientRect();
   if (x < rect.left - 32 || x > rect.right + 32) return;
   const rows = taskReorderRows(drag.list).filter(row => row !== drag.row);
@@ -4901,12 +5020,22 @@ function finishTaskReorder(commit) {
   if (drag.scrolling) {
     taskReorderSuppressClick = { until: Date.now() + 450, x: drag.x, y: drag.y };
   }
+  if (drag.desktop) taskReorderSuppressContext = { until: Date.now() + 450, x: drag.x, y: drag.y };
+  const dropTarget = drag.active && commit ? crossTaskDropTarget(drag, drag.x, drag.y) : null;
+  updateCrossDropHighlight(drag, null);
+  if (drag.preview) drag.preview.remove();
   if (!drag.active) return;
   drag.list.classList.remove('task-reorder-active');
   drag.row.classList.remove('task-reorder-dragging');
   document.body.classList.remove('task-reorder-in-progress');
   // 드래그를 마친 손가락/마우스의 클릭으로 체크, 별표, 삭제가 실행되지 않게 한다.
   taskReorderSuppressClick = { until: Date.now() + 450, x: drag.x, y: drag.y };
+  if (dropTarget) {
+    if (applyCrossTaskDrop(drag, dropTarget)) return;
+    // Target changed while dragging, or already contains the task. Do not remove or reorder the source.
+    drag.rows.forEach(row => { if (row.parentElement === drag.list) drag.list.appendChild(row); });
+    return;
+  }
   const rect = drag.list.getBoundingClientRect();
   const currentKey = fmt(drag.kind === 'daily' ? dailyCursor : weekCursor);
   const items = state[drag.kind][drag.key] || [];
@@ -4934,12 +5063,13 @@ function finishTaskReorder(commit) {
   }
 }
 function cancelTaskReorderForList(list) {
-  if (taskReorder && taskReorder.list === list) finishTaskReorder(false);
+  if (taskReorder && (taskReorder.list === list || (taskReorder.desktop && currentTaskList(taskReorder.kind === 'daily' ? 'weekly' : 'daily') === list))) finishTaskReorder(false);
 }
 function setupTaskReorder(list, kind) {
   list.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || event.button !== 0 || taskReorder) return;
-    const row = taskReorderRowAt(list, event.target);
+    const desktop = desktopTaskDrag(event);
+    if (!event.isPrimary || event.button !== (desktop ? 2 : 0) || taskReorder) return;
+    const row = taskReorderRowAt(list, event.target, desktop);
     if (!row) return;
     // 터치는 touch-action을 지정한 업무 제목 영역에서만 직접 처리한다.
     // 체크박스/별표/수정/삭제/메모 및 나머지 공간은 기존 터치 동작을 유지한다.
@@ -4949,6 +5079,7 @@ function setupTaskReorder(list, kind) {
   }, { passive: false });
   list.addEventListener('contextmenu', event => {
     if (taskReorder && taskReorder.list === list) event.preventDefault();
+    else if (desktopTaskDrag(event) && taskReorderRowAt(list, event.target, true)) event.preventDefault();
     else if (event.target.closest('.task-reorderable .txt') && list.classList.contains('task-reorder-enabled')
       && (event.pointerType === 'touch' || window.matchMedia('(pointer: coarse)').matches)) event.preventDefault();
   });
@@ -4973,7 +5104,7 @@ document.addEventListener('pointermove', event => {
   const drag = taskReorder;
   if (!drag || drag.pointerId !== event.pointerId) return;
   const x = event.clientX, y = event.clientY;
-  if (!drag.touch && (event.buttons & 1) === 0) { finishTaskReorder(false); return; }
+  if (!drag.touch && (event.buttons & drag.buttonMask) === 0) { finishTaskReorder(false); return; }
   if (!drag.active && !drag.scrolling) {
     const distance = Math.hypot(x - drag.startX, y - drag.startY);
     if (drag.touch) {
@@ -5009,7 +5140,15 @@ document.addEventListener('pointercancel', event => {
 }, true);
 // 새로 시작한 실제 터치는 이전 드래그의 합성 클릭이 아니므로 차단하지 않는다.
 document.addEventListener('pointerdown', () => {
-  if (!taskReorder) taskReorderSuppressClick = null;
+  if (!taskReorder) {
+    taskReorderSuppressClick = null;
+    taskReorderSuppressContext = null;
+  }
+}, true);
+document.addEventListener('contextmenu', event => {
+  const blocked = taskReorderSuppressContext;
+  if (taskReorder?.desktop || (blocked && Date.now() <= blocked.until &&
+    Math.hypot(event.clientX - blocked.x, event.clientY - blocked.y) <= 32)) event.preventDefault();
 }, true);
 document.addEventListener('click', event => {
   const blocked = taskReorderSuppressClick;
@@ -7185,7 +7324,7 @@ function syncMobileReminderSchedule() {
       if (!r.time) continue;
       const at = new Date(dateStr + 'T' + r.time + ':00').getTime();
       if (!Number.isFinite(at)) continue;
-      const t = (state.daily[dateStr] || []).find(task => task.id === r.taskId);
+      const t = findReminderTask(dateStr, r.taskId);
       const body = (r.time + ' · ' + (t ? t.text : '(삭제된 업무)')).slice(0, 500);
       desired.set(mobileReminderId(dateStr, r, user), { at, body, fired: r.fired });
     }
@@ -7499,7 +7638,7 @@ async function syncWindowsReminderSchedule() {
         const when = new Date(`${dateStr}T${reminder.time}:00`);
         if (Number.isNaN(when.getTime())) continue;
         if (when.getTime() < Date.now() - REMINDER_CATCH_UP_MS) continue;
-        const task = (state.daily[dateStr] || []).find(t => t.id === reminder.taskId);
+        const task = findReminderTask(dateStr, reminder.taskId);
         const text = task ? task.text : '(삭제된 업무)';
         const scheduled = await windowsHelperImageRequest('/schedule.gif', {
           id: windowsReminderId(dateStr, reminder),
@@ -7634,7 +7773,7 @@ function checkReminders() {
     changed = true;
     // 새 기기에서 로그인했을 때 오래 지난 알림이 한꺼번에 울리지 않게 한다.
     if (now.getTime() - scheduledAt > REMINDER_CATCH_UP_MS) return;
-    const task = (state.daily[nowStr] || []).find(t => t.id === r.taskId);
+    const task = findReminderTask(nowStr, r.taskId);
     const text = task ? task.text : '(삭제된 업무)';
     if (IS_ANDROID_MOBILE && mobileReminderWasScheduled(nowStr, r, scheduledAt)) {
       // Native Android handles the popup even if WebView is closed.

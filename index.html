@@ -4533,24 +4533,30 @@ function updateBellDot() {
 }
 
 // ---------------- Daily / Weekly 업무 순서 변경 ----------------
-// 중요 업무는 항상 먼저 표시하고 수동 순서는 중요/일반 그룹 내부에서만 적용한다.
+// 미완료 중요 → 미완료 일반 → 완료 중요 → 완료 일반 순서. 그룹 내부에서만 수동 정렬한다.
 function hasTaskOrder(task) {
   return Number.isSafeInteger(task.manualOrder) && task.manualOrder >= 0;
 }
+const TASK_PRIORITY_GROUPS = ['starred', 'normal', 'completed-starred', 'completed-normal'];
 function taskPriorityGroup(task) {
+  if (task.done) return task.important ? 'completed-starred' : 'completed-normal';
   return task.important ? 'starred' : 'normal';
 }
+function taskPriorityGroupRank(group) {
+  return TASK_PRIORITY_GROUPS.indexOf(group);
+}
 function taskPriorityGroupCounts(items) {
-  const starred = items.filter(task => task.important).length;
-  return { starred, normal: items.length - starred };
+  const counts = Object.fromEntries(TASK_PRIORITY_GROUPS.map(group => [group, 0]));
+  items.forEach(task => { counts[taskPriorityGroup(task)] += 1; });
+  return counts;
 }
 function sortedDashboardTasks(items) {
   const manual = items.some(hasTaskOrder);
   return items.slice().sort((a, b) => {
-    // 별을 켜거나 끄면 수동 순서가 있어도 바로 해당 그룹으로 이동한다.
-    const priority = Number(Boolean(b.important)) - Number(Boolean(a.important));
+    // 별표/완료 상태가 바뀌면 저장된 수동 순서보다 그룹 이동을 우선한다.
+    const priority = taskPriorityGroupRank(taskPriorityGroup(a)) - taskPriorityGroupRank(taskPriorityGroup(b));
     if (priority) return priority;
-    if (!manual) return Number(Boolean(a.done)) - Number(Boolean(b.done));
+    if (!manual) return 0;
     if (hasTaskOrder(a) && hasTaskOrder(b)) return a.manualOrder - b.manualOrder;
     if (hasTaskOrder(a)) return -1;
     if (hasTaskOrder(b)) return 1;
@@ -4674,7 +4680,7 @@ function finishTaskReorder(commit) {
     && orderIds.length === items.length && new Set(orderIds).size === items.length
     && orderedRows.every((row, i) =>
       itemGroups.get(row.dataset.reorderId) === row.dataset.reorderGroup &&
-      (i === 0 || row.dataset.reorderGroup === 'normal' || orderedRows[i - 1].dataset.reorderGroup === 'starred'));
+      (i === 0 || taskPriorityGroupRank(orderedRows[i - 1].dataset.reorderGroup) <= taskPriorityGroupRank(row.dataset.reorderGroup)));
   if (valid && changed) {
     pushUndoSnapshot();
     const positions = new Map(orderIds.map((id, i) => [id, i]));
@@ -4826,7 +4832,7 @@ function renderDaily() {
   const items = state.daily[key] || [];
   const sortedItems = sortedDashboardTasks(items);
   const groupCounts = taskPriorityGroupCounts(sortedItems);
-  dailyList.classList.toggle('task-reorder-enabled', groupCounts.starred > 1 || groupCounts.normal > 1);
+  dailyList.classList.toggle('task-reorder-enabled', Object.values(groupCounts).some(count => count > 1));
   dailyList.innerHTML = sortedItems.length
     ? sortedItems.map(t => {
         const subnotes = t.subnotes || [];
@@ -5100,7 +5106,7 @@ function renderWeekly() {
   const rawItems = state.weekly[key] || [];
   const items = sortedDashboardTasks(rawItems);
   const groupCounts = taskPriorityGroupCounts(items);
-  weeklyList.classList.toggle('task-reorder-enabled', groupCounts.starred > 1 || groupCounts.normal > 1);
+  weeklyList.classList.toggle('task-reorder-enabled', Object.values(groupCounts).some(count => count > 1));
   weeklyList.innerHTML = items.length
     ? items.map(w => {
         const subnotes = w.subnotes || [];

@@ -2223,7 +2223,7 @@ function monthlyDateFromKey(key) {
   const [year, month, day] = key.split('-').map(Number);
   return new Date(year, month - 1, day);
 }
-function normalizeMonthlyRepeat(value, anchorKey) {
+function normalizeMonthlyRepeat(value, anchorKey, stopBefore) {
   if (!value || !MONTHLY_REPEAT_FREQUENCIES.includes(value.frequency) || !validDateKey(anchorKey)) return null;
   const date = monthlyDateFromKey(anchorKey);
   const clean = { frequency: value.frequency, time: typeof value.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : '' };
@@ -2233,10 +2233,11 @@ function normalizeMonthlyRepeat(value, anchorKey) {
     clean.month = Number.isInteger(value.month) && value.month >= 1 && value.month <= 12 ? value.month : date.getMonth() + 1;
     clean.day = Math.min(clean.day, new Date(2024, clean.month, 0).getDate());
   }
+  if (typeof stopBefore === 'string' && validDateKey(stopBefore) && stopBefore >= anchorKey) clean.stopBefore = stopBefore;
   return clean;
 }
 function monthlyRepeatMatches(repeat, anchorKey, dateKey) {
-  if (dateKey < anchorKey) return false;
+  if (dateKey < anchorKey || (repeat.stopBefore && dateKey >= repeat.stopBefore)) return false;
   const d = monthlyDateFromKey(dateKey);
   if (repeat.frequency === 'daily') return true;
   if (repeat.frequency === 'weekly') return d.getDay() === repeat.weekday;
@@ -2247,13 +2248,13 @@ function monthlyRepeatMatches(repeat, anchorKey, dateKey) {
 function monthlyRecurringEntries(monthly) {
   const result = [];
   Object.entries(monthly || {}).forEach(([anchorKey, events]) => (events || []).forEach(event => {
-    const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey);
+    const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore);
     if (repeat) result.push({anchorKey, event, repeat});
   }));
   return result;
 }
 function monthlyEventsOnDate(dateKey, monthly = state.monthly, recurring = monthlyRecurringEntries(monthly)) {
-  const oneOff = (monthly[dateKey] || []).filter(event => !normalizeMonthlyRepeat(event.repeat, dateKey))
+  const oneOff = (monthly[dateKey] || []).filter(event => !normalizeMonthlyRepeat(event.repeat, dateKey, event.repeatStopBefore))
     .map(event => ({anchorKey: dateKey, event, repeat: null}));
   return oneOff.concat(recurring.filter(entry => monthlyRepeatMatches(entry.repeat, entry.anchorKey, dateKey)));
 }
@@ -2263,13 +2264,17 @@ function monthlyRepeatLabel(repeat) {
   if (repeat.frequency === 'weekly') text += ' ' + MONTHLY_REPEAT_WEEKDAYS[repeat.weekday] + '요일';
   if (repeat.frequency === 'monthly') text += ' ' + repeat.day + '일';
   if (repeat.frequency === 'yearly') text += ' ' + repeat.month + '월 ' + repeat.day + '일';
-  return text + (repeat.time ? ' ' + repeat.time : '');
+  return text + (repeat.time ? ' ' + repeat.time : '') + (repeat.stopBefore ? ' · ' + repeat.stopBefore.replace(/-/g, '.') + '부터 중단' : '');
 }
 function monthlyOccurrenceText(entry) {
   return (entry.repeat ? '🔁 ' + (entry.repeat.time ? entry.repeat.time + ' ' : '') : '') + entry.event.text;
 }
 // The first occurrence in a bounded search interval; never materialize infinite dates.
 function firstMonthlyOccurrence(repeat, anchorKey, fromKey = anchorKey, toKey = '') {
+  if (repeat.stopBefore) {
+    const lastAllowed = fmt(addDays(monthlyDateFromKey(repeat.stopBefore), -1));
+    if (!toKey || lastAllowed < toKey) toKey = lastAllowed;
+  }
   const start = fromKey > anchorKey ? fromKey : anchorKey;
   if (toKey && start > toKey) return null;
   const d = monthlyDateFromKey(start);
@@ -2291,6 +2296,36 @@ function firstMonthlyOccurrence(repeat, anchorKey, fromKey = anchorKey, toKey = 
     if (month === 12) { month = 0; year++; }
   }
   return null;
+}
+// Search can still find an ended series by its most recent historical occurrence.
+function lastMonthlyOccurrence(repeat, anchorKey, toKey) {
+  if (repeat.stopBefore && toKey >= repeat.stopBefore) {
+    toKey = fmt(addDays(monthlyDateFromKey(repeat.stopBefore), -1));
+  }
+  if (toKey < anchorKey) return null;
+  const d = monthlyDateFromKey(toKey);
+  if (repeat.frequency === 'weekly') d.setDate(d.getDate() - (d.getDay() - repeat.weekday + 7) % 7);
+  if (repeat.frequency === 'daily' || repeat.frequency === 'weekly') {
+    const key = fmt(d);
+    return key >= anchorKey ? key : null;
+  }
+  let year = d.getFullYear(), month = d.getMonth();
+  for (let i = 0; i <= 96; i++) {
+    const candidate = new Date(year, month, repeat.day);
+    const key = fmt(candidate);
+    if (candidate.getMonth() === month && key <= toKey &&
+      (repeat.frequency === 'monthly' || month + 1 === repeat.month)) return key >= anchorKey ? key : null;
+    month--;
+    if (month < 0) { month = 11; year--; }
+  }
+  return null;
+}
+function stopMonthlyRepeat(event, anchorKey, dateKey) {
+  const repeat = normalizeMonthlyRepeat(event.repeat, anchorKey, event.repeatStopBefore);
+  if (!repeat || !validDateKey(dateKey) || !monthlyRepeatMatches(repeat, anchorKey, dateKey)) return false;
+  // Store the cutoff on the existing item, not as a removal. Earlier occurrences remain.
+  event.repeatStopBefore = dateKey;
+  return true;
 }
 function normalizeMonthly(monthly) {
   const normalized = {};
@@ -2471,8 +2506,13 @@ function sanitizeDashboardItem(item, kind, index, dateKey) {
     if (subnotes.length) clean.subnotes = subnotes;
   }
   if (kind === 'monthly') {
-    const repeat = normalizeMonthlyRepeat(item.repeat, dateKey);
-    if (repeat) clean.repeat = repeat;
+    const repeat = normalizeMonthlyRepeat(item.repeat, dateKey, item.repeatStopBefore);
+    if (repeat) {
+      const { stopBefore, ...rule } = repeat;
+      clean.repeat = rule;
+      // Separate field so another device editing rule time/weekday cannot overwrite a concurrent cutoff.
+      if (stopBefore) clean.repeatStopBefore = stopBefore;
+    }
   }
   if (kind === 'daily') {
     clean.category = ['업무', '개인', '약속'].includes(item.category) ? item.category : '업무';
@@ -2624,7 +2664,10 @@ function mergeObjectFieldsThreeWay(baseValue, localValue, remoteValue) {
     const baseField = base[key];
     const localField = local[key];
     const remoteField = remote[key];
-    if (sameJson(localField, baseField)) {
+    if (key === 'repeatStopBefore' && typeof localField === 'string' && typeof remoteField === 'string'
+      && localField !== baseField && remoteField !== baseField) {
+      result[key] = localField < remoteField ? localField : remoteField;
+    } else if (sameJson(localField, baseField)) {
       if (remoteField !== undefined) result[key] = cloneJson(remoteField);
     } else if (sameJson(remoteField, baseField) || sameJson(localField, remoteField)) {
       if (localField !== undefined) result[key] = cloneJson(localField);
@@ -4399,8 +4442,8 @@ function buildWorkTextExport(snapshot, pending, year, includePersonal = false, i
     .sort(([a], [b]) => a.localeCompare(b));
   const monthlyExportMap = {};
   Object.entries(snapshot.monthly || {}).forEach(([key, items]) => items.forEach(item => {
-    const repeat = normalizeMonthlyRepeat(item.repeat, key);
-    const date = repeat && year !== 'all' ? firstMonthlyOccurrence(repeat, key, year + '-01-01', year + '-12-31') : key;
+    const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore);
+    const date = repeat ? (year === 'all' ? firstMonthlyOccurrence(repeat, key) : firstMonthlyOccurrence(repeat, key, year + '-01-01', year + '-12-31')) : key;
     if (!date || !txtDateInYear(date, year)) return;
     (monthlyExportMap[date] ||= []).push(repeat ? {...item, text: '🔁 ' + item.text + ' (' + monthlyRepeatLabel(repeat) + ', 시작 ' + key + ')'} : item);
   }));
@@ -6117,7 +6160,7 @@ function renderCalEvents() {
           <span class="cal-event-text">${escapeHtml(entry.event.text)}${entry.repeat ? `<span class="cal-repeat-summary">🔁 ${escapeHtml(monthlyRepeatLabel(entry.repeat))}</span>` : ''}</span>
           <span class="cal-event-actions">
             <span class="edit-btn" data-idx="${idx}" title="${entry.repeat ? '반복 일정 전체 수정' : '수정'}">✎수정</span>
-            <span class="del-btn" data-idx="${idx}" title="${entry.repeat ? '반복 일정 전체 삭제' : '삭제'}">×</span>
+            <span class="del-btn" data-idx="${idx}" title="${entry.repeat ? '이 날짜부터 반복 중단' : '삭제'}">×</span>
           </span>
         </div>
         <div class="edit-input-row cal-repeat-edit" data-idx="${idx}" style="display:none">
@@ -6132,18 +6175,27 @@ function renderCalEvents() {
     el.addEventListener('click', () => {
       const entry = events[Number(el.dataset.idx)];
       if (!entry) return;
-      if (entry.repeat && !window.confirm('반복 일정 전체를 삭제할까요? 모든 반복 날짜에서 사라집니다.')) return;
       const list = state.monthly[entry.anchorKey] || [];
       const index = list.findIndex(item => item.id === entry.event.id);
       if (index < 0) return;
-      const beforeRemoval = currentCloudSnapshot();
-      pushUndoSnapshot();
-      const removed = list.splice(index, 1)[0];
-      if (removed) removeLinkedItemsForMonthlyEvent(removed.id);
-      renderCalendar();
-      renderDaily();
-      renderWeekly();
-      scheduleSave(beforeRemoval);
+      if (entry.repeat) {
+        if (!window.confirm(`${dStr.replace(/-/g, '.')}부터 반복을 중단할까요? 선택한 날짜와 이후 일정만 사라지고 이전 일정은 유지됩니다.`)) return;
+        pushUndoSnapshot();
+        if (!stopMonthlyRepeat(list[index], entry.anchorKey, dStr)) return;
+        renderCalendar();
+        renderDaily();
+        renderWeekly();
+        scheduleSave();
+      } else {
+        const beforeRemoval = currentCloudSnapshot();
+        pushUndoSnapshot();
+        const removed = list.splice(index, 1)[0];
+        if (removed) removeLinkedItemsForMonthlyEvent(removed.id);
+        renderCalendar();
+        renderDaily();
+        renderWeekly();
+        scheduleSave(beforeRemoval);
+      }
     });
   });
 
@@ -6893,8 +6945,12 @@ function collectSearchHits(data, query, filters, weekends) {
   Object.entries(data.monthly || {}).forEach(([key, items]) => {
     (items || []).forEach(item => {
       if (!matchItem(item, 'Monthly')) return;
-      const repeat = normalizeMonthlyRepeat(item.repeat, key);
-      const occurrence = repeat ? firstMonthlyOccurrence(repeat, key, filters.from || (filters.to ? key : fmt(new Date())), filters.to || '') : key;
+      const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore);
+      const todayKey = fmt(new Date());
+      let occurrence = repeat ? firstMonthlyOccurrence(repeat, key, filters.from || (filters.to ? key : todayKey), filters.to || '') : key;
+      if (!occurrence && repeat && !filters.from && !filters.to && repeat.stopBefore) {
+        occurrence = lastMonthlyOccurrence(repeat, key, todayKey);
+      }
       if (!occurrence || !matchDate(occurrence)) return;
       hits.push({source: 'Monthly', sortKey: occurrence, label: occurrence.replace(/-/g, '.'), text: repeat ? `🔁 ${item.text} (${monthlyRepeatLabel(repeat)})` : item.text});
     });

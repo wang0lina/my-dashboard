@@ -406,6 +406,11 @@
   .message-item-head span { color: #777; font-size: 10px; }
   .message-item p { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
   .message-item-actions { display: flex; justify-content: flex-end; gap: 5px; }
+  .message-retention-hint { margin: 0 0 6px; font-size: 10px; color: #777; }
+  .message-reply-form { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--accent-border); }
+  .message-reply-form textarea { width: 100%; min-height: 54px; font: inherit; font-size: 13px; border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 8px; resize: vertical; background: #fff; }
+  #messageDialog .message-reply-send { align-self: flex-end; background: var(--accent); color: #fff; font-weight: 700; }
+  @media (max-width: 768px) { .message-reply-form textarea { font-size: 16px; } }
   #messageDialog #messageImageSettings { margin-top: 7px; padding: 2px 0; min-height: 22px; border: 0; background: transparent; font-size: 10px; text-decoration: underline; }
   @media (max-width: 768px) {
     #messageDialog { width: min(280px, calc(100vw - 20px)); }
@@ -4289,6 +4294,10 @@ let messageInboxError = '';
 let messageTab = 'send';
 let messageRenderSerial = 0;
 let messageRetryTimer = null;
+const MESSAGE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+let messageRetentionTimer = null;
+let messageReplyId = '';
+const messageReplyDrafts = new Map();
 
 function currentMessageSession(ctx) {
   return !!ctx && messageSession === ctx && ctx.serial === cloudSessionSerial
@@ -4296,17 +4305,68 @@ function currentMessageSession(ctx) {
 }
 function messageDirectory() { return firebaseDb.collection('dashboardMessageUsers'); }
 function messageInboxRef(ctx) { return messageDirectory().doc(ctx.address).collection('inbox'); }
+function messageIsRetained(message, now = Date.now()) {
+  const created = message.createdAt?.toMillis?.();
+  return Number.isFinite(created) && now - created < MESSAGE_RETENTION_MS;
+}
+function retainedMessageEntries(now = Date.now()) {
+  const map = new Map(messageRecent.map(m => [m.id, m]));
+  messageUnread.forEach(m => { if (!map.has(m.id)) map.set(m.id, m); });
+  return Array.from(map.values()).filter(m => messageIsRetained(m, now))
+    .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
+}
+async function sweepExpiredMessages(ctx, force = false) {
+  if (!currentMessageSession(ctx) || !messageReady || !navigator.onLine || ctx.sweeping) return;
+  const now = Date.now();
+  if (!force && ctx.lastSweep && now - ctx.lastSweep < 15 * 60 * 1000) return;
+  ctx.sweeping = true;
+  ctx.lastSweep = now;
+  try {
+    // 수신함 경로만 조회한다. 서버 규칙도 7일 지난 본인 쪽지의 삭제만 허용한다.
+    const expired = await messageInboxRef(ctx).where('createdAt', '<=', new Date(now - MESSAGE_RETENTION_MS)).limit(100).get({ source: 'server' });
+    if (!currentMessageSession(ctx)) return;
+    for (let i = 0; i < expired.docs.length; i += 10) {
+      if (!currentMessageSession(ctx) || !navigator.onLine) return;
+      const batch = firebaseDb.batch();
+      expired.docs.slice(i, i + 10).forEach(doc => batch.delete(doc.ref));
+      await batch.commit();
+    }
+    // A large old mailbox is cleaned in bounded batches over successive sweeps.
+    if (expired.docs.length === 100) ctx.lastSweep = 0;
+  } catch (error) {
+    if (currentMessageSession(ctx)) console.warn('Expired message cleanup:', error);
+  } finally { ctx.sweeping = false; }
+}
+function refreshMessageRetention(ctx, force = false) {
+  if (!currentMessageSession(ctx)) return;
+  const now = Date.now();
+  const prevUnread = messageUnread.length, prevRecent = messageRecent.length;
+  messageUnread = messageUnread.filter(m => messageIsRetained(m, now));
+  messageRecent = messageRecent.filter(m => messageIsRetained(m, now));
+  const activeIds = new Set([...messageUnread, ...messageRecent].map(m => m.id));
+  if (messageDialog.open && messageTab === 'inbox' && (prevUnread !== messageUnread.length || prevRecent !== messageRecent.length)) {
+    if (messageReplyId && !activeIds.has(messageReplyId)) {
+      messageReplyDrafts.delete(messageReplyId);
+      messageReplyId = '';
+    }
+    void renderMessageInbox();
+  }
+  updateMessageBadge();
+  void sweepExpiredMessages(ctx, force);
+}
 function setMessageStatus(text = '', error = false) {
   messageStatus.textContent = text;
   messageStatus.classList.toggle('error', error);
 }
 function updateMessageBadge() {
-  const n = messageUnread.length;
+  const n = messageUnread.filter(m => messageIsRetained(m)).length;
   messageBadge.hidden = !n;
   messageBadge.textContent = n ? '✉️(' + n + ')' : '';
   messageInboxTab.textContent = n ? '받은 쪽지 (' + n + ')' : '받은 쪽지';
   headerGraphicTile.setAttribute('aria-label', '쪽지' + (n ? ', 안 읽은 쪽지 ' + n + '개' : '') + ' · 이미지 설정: 우클릭 또는 길게 누르기');
-  messageSend.disabled = !messageReady || messageSending || !navigator.onLine;
+  const disabled = !messageReady || messageSending || !navigator.onLine;
+  messageSend.disabled = disabled;
+  messageInbox.querySelectorAll('.message-reply-send').forEach(button => { button.disabled = disabled; });
 }
 function stopMessageRecent() {
   if (messageRecentStop) { try { messageRecentStop(); } catch (_) {} }
@@ -4317,6 +4377,10 @@ function stopMessageRecent() {
 function stopMessageSync() {
   clearTimeout(messageRetryTimer);
   messageRetryTimer = null;
+  clearInterval(messageRetentionTimer);
+  messageRetentionTimer = null;
+  messageReplyId = '';
+  messageReplyDrafts.clear();
   if (messageUnreadStop) { try { messageUnreadStop(); } catch (_) {} }
   messageUnreadStop = null;
   stopMessageRecent();
@@ -4346,6 +4410,8 @@ async function startMessageSync(serial) {
   if (currentMessageSession(messageSession) && (messageReady || messageSession.connecting)) return;
   if (messageUnreadStop) { try { messageUnreadStop(); } catch (_) {} }
   messageUnreadStop = null;
+  clearInterval(messageRetentionTimer);
+  messageRetentionTimer = null;
   stopMessageRecent();
   const ctx = { user: currentUser, uid: auth.uid, address: auth.email, serial, connecting: true };
   messageSession = ctx;
@@ -4362,7 +4428,8 @@ async function startMessageSync(serial) {
     updateMessageBadge();
     messageUnreadStop = messageInboxRef(ctx).where('readAt', '==', null).onSnapshot(snap => {
       if (!currentMessageSession(ctx)) return;
-      messageUnread = snap.docs.filter(d => !d.metadata.hasPendingWrites).map(d => ({ id: d.id, ...d.data() }));
+      messageUnread = snap.docs.filter(d => !d.metadata.hasPendingWrites).map(d => ({ id: d.id, ...d.data() }))
+        .filter(m => messageIsRetained(m));
       updateMessageBadge();
       if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
     }, error => {
@@ -4378,6 +4445,8 @@ async function startMessageSync(serial) {
       scheduleMessageRetry(ctx);
     });
     if (messageDialog.open && messageTab === 'inbox') startMessageRecent(ctx);
+    refreshMessageRetention(ctx, true);
+    messageRetentionTimer = setInterval(() => refreshMessageRetention(ctx), 30000);
   } catch (error) {
     if (!currentMessageSession(ctx)) return;
     messageReady = false;
@@ -4393,9 +4462,10 @@ function startMessageRecent(ctx) {
   messageInboxError = '';
   messageInboxLoading = true;
   void renderMessageInbox();
-  messageRecentStop = messageInboxRef(ctx).orderBy('createdAt', 'desc').limit(100).onSnapshot(snap => {
+  messageRecentStop = messageInboxRef(ctx).where('createdAt', '>', new Date(Date.now() - MESSAGE_RETENTION_MS)).orderBy('createdAt', 'desc').onSnapshot(snap => {
     if (!currentMessageSession(ctx) || !messageDialog.open || messageTab !== 'inbox') return;
-    messageRecent = snap.docs.filter(d => !d.metadata.hasPendingWrites).map(d => ({ id: d.id, ...d.data() }));
+    messageRecent = snap.docs.filter(d => !d.metadata.hasPendingWrites).map(d => ({ id: d.id, ...d.data() }))
+      .filter(m => messageIsRetained(m));
     messageInboxLoading = false;
     void renderMessageInbox();
   }, error => {
@@ -4409,16 +4479,23 @@ function startMessageRecent(ctx) {
 async function renderMessageInbox() {
   const ctx = messageSession;
   const serial = ++messageRenderSerial;
-  const map = new Map(messageRecent.map(m => [m.id, m]));
-  messageUnread.forEach(m => { if (!map.has(m.id)) map.set(m.id, m); });
-  const entries = Array.from(map.values()).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  const entries = retainedMessageEntries();
   const names = await Promise.all(entries.map(async m => {
     try { return typeof m.senderName === 'string' && await cloudEmailForUser(m.senderName) === m.senderAddress ? m.senderName : ''; }
     catch (_) { return ''; }
   }));
   if (serial !== messageRenderSerial || !messageDialog.open || messageTab !== 'inbox') return;
   if (ctx && !currentMessageSession(ctx)) return;
+  const active = document.activeElement;
+  const focusReplyId = active?.classList?.contains('message-reply-input') ? active.dataset.replyId : '';
+  const selectionStart = focusReplyId ? active.selectionStart : null;
+  const selectionEnd = focusReplyId ? active.selectionEnd : null;
+  const scrollTop = messageInbox.scrollTop;
   const fragment = document.createDocumentFragment();
+  const hint = document.createElement('p');
+  hint.className = 'message-retention-hint';
+  hint.textContent = '받은 날부터 7일간 보관';
+  fragment.append(hint);
   if (!entries.length) {
     const empty = document.createElement('p');
     empty.className = 'message-empty';
@@ -4464,17 +4541,70 @@ async function renderMessageInbox() {
       const reply = document.createElement('button');
       reply.type = 'button';
       reply.textContent = '답장';
-      reply.addEventListener('click', () => {
-        if (!currentMessageSession(ctx)) return;
-        messageTo.value = names[i];
-        switchMessageTab('send');
+      reply.setAttribute('aria-expanded', String(messageReplyId === m.id));
+      reply.addEventListener('click', async () => {
+        if (!currentMessageSession(ctx) || !messageIsRetained(m)) return;
+        messageReplyId = messageReplyId === m.id ? '' : m.id;
+        await renderMessageInbox();
+        if (messageReplyId !== m.id) return;
+        const input = messageInbox.querySelector('.message-reply-input');
+        input?.scrollIntoView({ block: 'nearest' });
+        if (input) focusInputOnDesktop(input, { preventScroll: true });
       });
       actions.append(reply);
     }
     if (actions.childNodes.length) item.append(actions);
+    if (names[i] && messageReplyId === m.id) {
+      const form = document.createElement('form');
+      form.className = 'message-reply-form';
+      const input = document.createElement('textarea');
+      input.className = 'message-reply-input';
+      input.dataset.replyId = m.id;
+      input.rows = 2; input.maxLength = 1000; input.required = true;
+      input.placeholder = '답장을 입력하세요';
+      input.setAttribute('aria-label', names[i] + '님에게 답장');
+      input.value = messageReplyDrafts.get(m.id) || '';
+      input.addEventListener('input', () => { messageReplyDrafts.set(m.id, input.value); });
+      const send = document.createElement('button');
+      send.type = 'submit'; send.className = 'message-reply-send'; send.textContent = '보내기';
+      send.disabled = !messageReady || messageSending || !navigator.onLine;
+      form.append(input, send);
+      form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!currentMessageSession(ctx) || !messageReady || messageSending || !navigator.onLine) return;
+        if (!messageIsRetained(m)) { refreshMessageRetention(ctx); return; }
+        const draft = input.value;
+        const bodyText = draft.trim();
+        if (!bodyText || bodyText.length > 1000) { setMessageStatus('답장은 1~1,000자로 입력해 주세요.', true); return; }
+        messageSending = true; updateMessageBadge(); setMessageStatus('답장 보내는 중…');
+        try {
+          await sendMessageTo(ctx, names[i], bodyText);
+          if (!currentMessageSession(ctx)) return;
+          if (messageReplyDrafts.get(m.id) === draft) {
+            messageReplyDrafts.delete(m.id);
+            if (messageReplyId === m.id) messageReplyId = '';
+          }
+          setMessageStatus('답장을 보냈어요!');
+          if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
+        } catch (error) {
+          if (currentMessageSession(ctx)) showMessageSendError(error);
+        } finally {
+          if (currentMessageSession(ctx)) { messageSending = false; updateMessageBadge(); }
+        }
+      });
+      item.append(form);
+    }
     fragment.append(item);
   });
   messageInbox.replaceChildren(fragment);
+  messageInbox.scrollTop = scrollTop;
+  if (focusReplyId && messageReplyId === focusReplyId) {
+    const input = messageInbox.querySelector('.message-reply-input');
+    if (input) {
+      input.focus({ preventScroll: true });
+      if (selectionStart !== null && selectionEnd !== null) input.setSelectionRange(selectionStart, selectionEnd);
+    }
+  }
 }
 function switchMessageTab(tab) {
   messageTab = tab;
@@ -4484,7 +4614,10 @@ function switchMessageTab(tab) {
   messageInbox.hidden = tab !== 'inbox';
   setMessageStatus(messageReady ? '' : isDemoUser(currentUser) ? '테스트 계정에서는 실제 쪽지를 보낼 수 없어요.' : '동기화 연결 후 쪽지를 사용할 수 있어요.');
   if (tab === 'inbox') {
-    if (currentMessageSession(messageSession) && messageReady) startMessageRecent(messageSession);
+    if (currentMessageSession(messageSession) && messageReady) {
+      startMessageRecent(messageSession);
+      refreshMessageRetention(messageSession);
+    }
     else void renderMessageInbox();
   } else stopMessageRecent();
 }
@@ -4547,6 +4680,27 @@ document.getElementById('messageImageSettings').addEventListener('click', () => 
   closeMessageDialog();
   if (headerGraphicMenu.hidden) toggleHeaderGraphicMenu();
 });
+async function sendMessageTo(ctx, to, body) {
+  if (!currentMessageSession(ctx)) throw new Error('Message account changed');
+  if (ctx.user.length > 120) throw new Error('Message sender too long');
+  const address = await cloudEmailForUser(to);
+  if (!currentMessageSession(ctx)) throw new Error('Message account changed');
+  const recipient = await messageDirectory().doc(address).get({ source: 'server' });
+  if (!currentMessageSession(ctx)) throw new Error('Message account changed');
+  if (!recipient.exists) throw Object.assign(new Error('Recipient not registered'), { code: 'dashboard/message-recipient-not-found' });
+  await recipient.ref.collection('inbox').doc().set({
+    senderUid: ctx.uid, senderAddress: ctx.address, senderName: ctx.user, body,
+    createdAt: firebase.firestore.FieldValue.serverTimestamp(), readAt: null
+  });
+}
+function showMessageSendError(error) {
+  if (error.code === 'dashboard/message-recipient-not-found') {
+    setMessageStatus('받는 사람을 찾지 못했어요. 이름을 확인해 주세요. 상대방도 최신 대시보드에 한 번 로그인해야 해요.', true);
+  } else {
+    console.warn('Send message:', error);
+    setMessageStatus('쪽지를 보내지 못했어요. 연결을 확인하고 다시 시도해 주세요.', true);
+  }
+}
 messageForm.addEventListener('submit', async event => {
   event.preventDefault();
   const ctx = messageSession;
@@ -4559,25 +4713,13 @@ messageForm.addEventListener('submit', async event => {
   updateMessageBadge();
   setMessageStatus('보내는 중…');
   try {
-    const address = await cloudEmailForUser(to);
-    if (!currentMessageSession(ctx)) return;
-    const recipient = await messageDirectory().doc(address).get({ source: 'server' });
-    if (!currentMessageSession(ctx)) return;
-    if (!recipient.exists) {
-      setMessageStatus('받는 사람을 찾지 못했어요. 이름을 확인해 주세요. 상대방도 최신 대시보드에 한 번 로그인해야 해요.', true);
-      return;
-    }
-    await recipient.ref.collection('inbox').doc().set({
-      senderUid: ctx.uid, senderAddress: ctx.address, senderName: ctx.user, body,
-      createdAt: firebase.firestore.FieldValue.serverTimestamp(), readAt: null
-    });
+    await sendMessageTo(ctx, to, body);
     if (!currentMessageSession(ctx)) return;
     if (messageTo.value.trim() === to && messageBody.value.trim() === body) messageForm.reset();
     setMessageStatus('쪽지를 보냈어요!');
   } catch (error) {
     if (!currentMessageSession(ctx)) return;
-    console.warn('Send message:', error);
-    setMessageStatus('쪽지를 보내지 못했어요. 연결을 확인하고 다시 시도해 주세요.', true);
+    showMessageSendError(error);
   } finally {
     if (currentMessageSession(ctx)) { messageSending = false; updateMessageBadge(); }
   }
@@ -4585,8 +4727,12 @@ messageForm.addEventListener('submit', async event => {
 window.addEventListener('online', () => {
   updateMessageBadge();
   if (cloudStarted && cloudIdentityMatches() && !messageReady) void startMessageSync(cloudSessionSerial);
+  else if (messageReady && messageSession) refreshMessageRetention(messageSession, true);
 });
 window.addEventListener('offline', updateMessageBadge);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && messageReady && messageSession) refreshMessageRetention(messageSession);
+});
 
 let graphicPressTimer = null;
 let graphicPressStart = null;

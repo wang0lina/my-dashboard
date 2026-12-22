@@ -362,6 +362,43 @@
     display: flex; align-items: center; justify-content: center; padding: 3px; cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
+  .header-graphic-widget.graphic-pressing .header-graphic-tile { animation-play-state: paused !important; }
+  .header-graphic-tile { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+  .header-graphic-tile img { pointer-events: none; }
+  .header-message-badge {
+    position: absolute; right: -4px; top: -3px; z-index: 2; white-space: nowrap;
+    min-width: 28px; padding: 3px 5px; border-radius: 12px; border: 1px solid var(--accent-border);
+    background: var(--accent-bg); color: var(--accent-dark); font-size: 11px; line-height: 1.15;
+    font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.12);
+  }
+  #messageDialog { box-sizing: border-box; width: min(440px, calc(100vw - 28px)); max-height: min(82dvh, 650px); padding: 0; border: 1px solid var(--accent-border); border-radius: 14px; color: #222; background: white; box-shadow: 0 16px 48px rgba(0,0,0,.2); }
+  #messageDialog::backdrop { background: rgba(0,0,0,.28); }
+  .message-dialog-inner { padding: 16px; }
+  .message-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .message-dialog-heading h3 { margin: 0; font-size: 17px; color: var(--accent-dark); }
+  #messageDialog button { font: inherit; font-size: 13px; border: 1px solid var(--accent-border); background: var(--accent-bg-soft); color: var(--accent-dark); border-radius: 7px; padding: 7px 11px; cursor: pointer; }
+  #messageDialog button:disabled { opacity: .5; cursor: default; }
+  #messageClose { font-size: 19px !important; line-height: 1; }
+  .message-tabs { display: flex; gap: 7px; margin-bottom: 14px; }
+  .message-tabs button { flex: 1; }
+  .message-tabs button[aria-pressed="true"], #messageSend { background: var(--accent); color: #fff; font-weight: 700; }
+  #messageDialog [hidden] { display: none !important; }
+  #messageForm { display: flex; flex-direction: column; gap: 8px; }
+  #messageForm label { font-size: 12px; color: var(--accent-dark); font-weight: 700; }
+  #messageForm input, #messageForm textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; border: 1px solid var(--accent-border); border-radius: 7px; padding: 9px; background: #fff; }
+  #messageForm textarea { resize: vertical; min-height: 108px; }
+  .message-status { color: var(--accent-dark); font-size: 12px; margin: 9px 0; line-height: 1.5; }
+  .message-status:empty { display: none; }
+  .message-status.error { color: #b3261e; }
+  .message-empty { margin: 10px 0; color: #777; font-size: 13px; }
+  #messageInbox { max-height: 48dvh; overflow: auto; }
+  .message-item { border: 1px solid #e9e9e9; border-radius: 9px; padding: 11px; margin-bottom: 8px; }
+  .message-item.unread { border-color: var(--accent-border); background: var(--accent-bg-soft); }
+  .message-item-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; font-size: 13px; overflow-wrap: anywhere; }
+  .message-item-head span { color: #777; font-size: 11px; }
+  .message-item p { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 9px 0; }
+  .message-item-actions { display: flex; justify-content: flex-end; gap: 6px; }
+  #messageImageSettings { margin-top: 10px; font-size: 11px !important; }
   .header-graphic-tile.has-image { border-color: transparent; background: transparent; padding: 0; }
   .header-graphic-tile img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 8px; }
   .header-graphic-placeholder { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 600; line-height: 1.15; }
@@ -1826,9 +1863,9 @@
     </div>
 
     <div class="header-graphic-widget" id="headerGraphicWidget">
-      <button type="button" class="header-graphic-tile" id="headerGraphicTile" aria-label="상단 이미지 추가" aria-expanded="false" aria-controls="headerGraphicMenu">
-        <span class="header-graphic-placeholder" id="headerGraphicPlaceholder"><strong>＋</strong><span>이미지 / GIF</span></span>
-        <img id="headerGraphicPreview" alt="" hidden>
+      <button type="button" class="header-graphic-tile" id="headerGraphicTile" aria-label="쪽지 · 이미지 설정: 우클릭 또는 길게 누르기" aria-expanded="false" aria-controls="messageDialog headerGraphicMenu">
+        <span class="header-graphic-placeholder" id="headerGraphicPlaceholder"><strong>✉️</strong><span>쪽지</span></span>
+        <img id="headerGraphicPreview" alt="" hidden><span id="headerMessageBadge" class="header-message-badge" hidden></span>
       </button>
       <div class="header-graphic-menu" id="headerGraphicMenu" hidden>
         <h3>상단 이미지</h3>
@@ -1982,6 +2019,26 @@
     <button type="button" data-mobile-panel="monthly" aria-controls="monthlyPanel" aria-pressed="false">Monthly</button>
   </nav>
 </div>
+
+<dialog id="messageDialog" aria-labelledby="messageTitle">
+  <div class="message-dialog-inner">
+    <div class="message-dialog-heading"><h3 id="messageTitle">✉️ 쪽지</h3><button type="button" id="messageClose" aria-label="닫기" autofocus>×</button></div>
+    <div class="message-tabs" role="group" aria-label="쪽지 메뉴">
+      <button type="button" id="messageSendTab" aria-pressed="true">보내기</button>
+      <button type="button" id="messageInboxTab" aria-pressed="false">받은 쪽지</button>
+    </div>
+    <form id="messageForm">
+      <label for="messageTo">받는 사람</label>
+      <input type="text" id="messageTo" maxlength="120" placeholder="대시보드 로그인 이름" autocomplete="off" required>
+      <label for="messageBody">내용</label>
+      <textarea id="messageBody" maxlength="1000" placeholder="쪽지 내용을 입력하세요" rows="4" required></textarea>
+      <button type="submit" id="messageSend" disabled>보내기</button>
+    </form>
+    <section id="messageInbox" aria-label="받은 쪽지 목록" hidden></section>
+    <div id="messageStatus" class="message-status" role="status" aria-live="polite"></div>
+    <button type="button" id="messageImageSettings">이미지 / GIF 설정</button>
+  </div>
+</dialog>
 
 <dialog id="repeatDeleteDialog" aria-labelledby="repeatDeleteTitle" aria-describedby="repeatDeleteDescription">
   <div class="repeat-delete-body">
@@ -3432,6 +3489,7 @@ function attachCloudListeners(serial) {
     handleRemoteCloudSnapshot(next, doc.metadata.fromCache);
   }, error => { if (serial === cloudSessionSerial && cloudIdentityMatches()) cloudListenerError(error); }));
   attachHeaderGraphicSync(serial);
+  void startMessageSync(serial);
 }
 
 function cloudListenerError(error) {
@@ -3527,6 +3585,7 @@ async function flushCloudWrites() {
 }
 
 function stopCloudListeners() {
+  stopMessageSync();
   cloudUnsubscribers.forEach(unsubscribe => {
     try { unsubscribe(); } catch (_) {}
   });
@@ -3907,7 +3966,7 @@ function showHeaderGraphic(blob = null, revision = '') {
   headerGraphicPreview.hidden = !headerGraphicUrl;
   headerGraphicPlaceholder.hidden = Boolean(headerGraphicUrl);
   headerGraphicTile.classList.toggle('has-image', Boolean(headerGraphicUrl));
-  headerGraphicTile.setAttribute('aria-label', headerGraphicUrl ? '상단 이미지 변경 또는 삭제' : '상단 이미지 추가');
+  updateMessageBadge();
   headerGraphicRemove.disabled = headerGraphicBusy || !headerGraphicUrl;
 }
 function resetHeaderGraphic() {
@@ -4192,10 +4251,336 @@ function toggleHeaderGraphicMenu() {
   headerGraphicTile.setAttribute('aria-expanded', 'true');
   positionHeaderGraphicMenu();
 }
-headerGraphicTile.addEventListener('click', toggleHeaderGraphicMenu);
-headerGraphicWidget.addEventListener('click', event => {
-  if (event.target === headerGraphicWidget && headerGraphicUrl && currentHeaderGraphicMode() === 'moving') toggleHeaderGraphicMenu();
+// ---------------- 쪽지: 개인 업무 동기화와 독립적인 수신함 ----------------
+const messageDialog = document.getElementById('messageDialog');
+const messageBadge = document.getElementById('headerMessageBadge');
+const messageForm = document.getElementById('messageForm');
+const messageTo = document.getElementById('messageTo');
+const messageBody = document.getElementById('messageBody');
+const messageSend = document.getElementById('messageSend');
+const messageInbox = document.getElementById('messageInbox');
+const messageStatus = document.getElementById('messageStatus');
+const messageSendTab = document.getElementById('messageSendTab');
+const messageInboxTab = document.getElementById('messageInboxTab');
+const messageClose = document.getElementById('messageClose');
+let messageSession = null;
+let messageUnread = [];
+let messageRecent = [];
+let messageUnreadStop = null;
+let messageRecentStop = null;
+let messageReady = false;
+let messageSending = false;
+let messageInboxLoading = false;
+let messageInboxError = '';
+let messageTab = 'send';
+let messageRenderSerial = 0;
+let messageRetryTimer = null;
+
+function currentMessageSession(ctx) {
+  return !!ctx && messageSession === ctx && ctx.serial === cloudSessionSerial
+    && cloudIdentityMatches(ctx.uid, ctx.user) && firebaseAuth?.currentUser?.email === ctx.address;
+}
+function messageDirectory() { return firebaseDb.collection('dashboardMessageUsers'); }
+function messageInboxRef(ctx) { return messageDirectory().doc(ctx.address).collection('inbox'); }
+function setMessageStatus(text = '', error = false) {
+  messageStatus.textContent = text;
+  messageStatus.classList.toggle('error', error);
+}
+function updateMessageBadge() {
+  const n = messageUnread.length;
+  messageBadge.hidden = !n;
+  messageBadge.textContent = n ? '✉️(' + n + ')' : '';
+  messageInboxTab.textContent = n ? '받은 쪽지 (' + n + ')' : '받은 쪽지';
+  headerGraphicTile.setAttribute('aria-label', '쪽지' + (n ? ', 안 읽은 쪽지 ' + n + '개' : '') + ' · 이미지 설정: 우클릭 또는 길게 누르기');
+  messageSend.disabled = !messageReady || messageSending || !navigator.onLine;
+}
+function stopMessageRecent() {
+  if (messageRecentStop) { try { messageRecentStop(); } catch (_) {} }
+  messageRecentStop = null;
+  messageRecent = [];
+  messageRenderSerial++;
+}
+function stopMessageSync() {
+  clearTimeout(messageRetryTimer);
+  messageRetryTimer = null;
+  if (messageUnreadStop) { try { messageUnreadStop(); } catch (_) {} }
+  messageUnreadStop = null;
+  stopMessageRecent();
+  messageSession = null;
+  messageReady = false;
+  messageSending = false;
+  messageUnread = [];
+  messageInboxLoading = false;
+  messageInboxError = '';
+  messageForm.reset();
+  messageInbox.replaceChildren();
+  setMessageStatus();
+  updateMessageBadge();
+  if (messageDialog.open) messageDialog.close();
+}
+function scheduleMessageRetry(ctx) {
+  clearTimeout(messageRetryTimer);
+  if (currentMessageSession(ctx) && navigator.onLine) {
+    messageRetryTimer = setTimeout(() => {
+      if (currentMessageSession(ctx)) void startMessageSync(ctx.serial);
+    }, 15000);
+  }
+}
+async function startMessageSync(serial) {
+  const auth = firebaseAuth?.currentUser;
+  if (!auth || serial !== cloudSessionSerial || !cloudIdentityMatches()) return;
+  if (currentMessageSession(messageSession) && (messageReady || messageSession.connecting)) return;
+  if (messageUnreadStop) { try { messageUnreadStop(); } catch (_) {} }
+  messageUnreadStop = null;
+  stopMessageRecent();
+  const ctx = { user: currentUser, uid: auth.uid, address: auth.email, serial, connecting: true };
+  messageSession = ctx;
+  messageReady = false;
+  updateMessageBadge();
+  try {
+    if (await cloudEmailForUser(ctx.user) !== ctx.address || !currentMessageSession(ctx)) return;
+    await messageDirectory().doc(ctx.address).set({ uid: ctx.uid });
+    if (!currentMessageSession(ctx)) return;
+    ctx.connecting = false;
+    messageReady = true;
+    clearTimeout(messageRetryTimer);
+    if (messageDialog.open) setMessageStatus();
+    updateMessageBadge();
+    messageUnreadStop = messageInboxRef(ctx).where('readAt', '==', null).onSnapshot(snap => {
+      if (!currentMessageSession(ctx)) return;
+      messageUnread = snap.docs.filter(d => !d.metadata.hasPendingWrites).map(d => ({ id: d.id, ...d.data() }));
+      updateMessageBadge();
+      if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
+    }, error => {
+      if (!currentMessageSession(ctx)) return;
+      messageReady = false;
+      messageInboxError = '쪽지 연결을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      updateMessageBadge();
+      if (messageDialog.open) {
+        setMessageStatus(messageInboxError, true);
+        if (messageTab === 'inbox') void renderMessageInbox();
+      }
+      console.warn('Message inbox:', error);
+      scheduleMessageRetry(ctx);
+    });
+    if (messageDialog.open && messageTab === 'inbox') startMessageRecent(ctx);
+  } catch (error) {
+    if (!currentMessageSession(ctx)) return;
+    messageReady = false;
+    updateMessageBadge();
+    if (messageDialog.open) setMessageStatus('쪽지 연결 준비 중이에요. 잠시 후 다시 시도해 주세요.', true);
+    ctx.connecting = false;
+    console.warn('Message registration:', error);
+    scheduleMessageRetry(ctx);
+  }
+}
+function startMessageRecent(ctx) {
+  stopMessageRecent();
+  messageInboxError = '';
+  messageInboxLoading = true;
+  void renderMessageInbox();
+  messageRecentStop = messageInboxRef(ctx).orderBy('createdAt', 'desc').limit(100).onSnapshot(snap => {
+    if (!currentMessageSession(ctx) || !messageDialog.open || messageTab !== 'inbox') return;
+    messageRecent = snap.docs.filter(d => !d.metadata.hasPendingWrites).map(d => ({ id: d.id, ...d.data() }));
+    messageInboxLoading = false;
+    void renderMessageInbox();
+  }, error => {
+    if (!currentMessageSession(ctx) || !messageDialog.open || messageTab !== 'inbox') return;
+    messageInboxLoading = false;
+    messageInboxError = '받은 쪽지를 불러오지 못했어요.';
+    console.warn('Message history:', error);
+    void renderMessageInbox();
+  });
+}
+async function renderMessageInbox() {
+  const ctx = messageSession;
+  const serial = ++messageRenderSerial;
+  const map = new Map(messageRecent.map(m => [m.id, m]));
+  messageUnread.forEach(m => { if (!map.has(m.id)) map.set(m.id, m); });
+  const entries = Array.from(map.values()).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  const names = await Promise.all(entries.map(async m => {
+    try { return typeof m.senderName === 'string' && await cloudEmailForUser(m.senderName) === m.senderAddress ? m.senderName : ''; }
+    catch (_) { return ''; }
+  }));
+  if (serial !== messageRenderSerial || !messageDialog.open || messageTab !== 'inbox') return;
+  if (ctx && !currentMessageSession(ctx)) return;
+  const fragment = document.createDocumentFragment();
+  if (!entries.length) {
+    const empty = document.createElement('p');
+    empty.className = 'message-empty';
+    empty.textContent = messageInboxError || (isDemoUser(currentUser) ? '테스트 계정의 쪽지함은 비어 있어요.' : !messageReady || messageInboxLoading ? '쪽지함 연결 중…' : '받은 쪽지가 없어요.');
+    fragment.append(empty);
+  }
+  const unreadIds = new Set(messageUnread.map(m => m.id));
+  entries.forEach((m, i) => {
+    const item = document.createElement('article');
+    item.className = 'message-item' + (!m.readAt && unreadIds.has(m.id) ? ' unread' : '');
+    const head = document.createElement('div');
+    head.className = 'message-item-head';
+    const name = document.createElement('strong');
+    name.textContent = names[i] || '발신자 확인 불가';
+    const date = document.createElement('span');
+    date.textContent = m.createdAt?.toDate?.()?.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) || '';
+    head.append(name, date);
+    const body = document.createElement('p');
+    body.textContent = typeof m.body === 'string' ? m.body : '';
+    item.append(head, body);
+    const actions = document.createElement('div');
+    actions.className = 'message-item-actions';
+    if (!m.readAt && unreadIds.has(m.id)) {
+      const read = document.createElement('button');
+      read.type = 'button';
+      read.textContent = '읽음';
+      read.addEventListener('click', async () => {
+        if (!currentMessageSession(ctx) || !navigator.onLine) { setMessageStatus('인터넷 연결 후 다시 시도해 주세요.', true); return; }
+        read.disabled = true;
+        try {
+          await messageInboxRef(ctx).doc(m.id).update({ readAt: firebase.firestore.FieldValue.serverTimestamp() });
+          if (currentMessageSession(ctx)) setMessageStatus();
+        } catch (error) {
+          if (currentMessageSession(ctx)) {
+            setMessageStatus('읽음 상태를 변경하지 못했어요. 이미 다른 기기에서 읽었을 수도 있어요.', true);
+            read.disabled = false;
+          }
+        }
+      });
+      actions.append(read);
+    }
+    if (names[i]) {
+      const reply = document.createElement('button');
+      reply.type = 'button';
+      reply.textContent = '답장';
+      reply.addEventListener('click', () => {
+        if (!currentMessageSession(ctx)) return;
+        messageTo.value = names[i];
+        switchMessageTab('send');
+      });
+      actions.append(reply);
+    }
+    if (actions.childNodes.length) item.append(actions);
+    fragment.append(item);
+  });
+  messageInbox.replaceChildren(fragment);
+}
+function switchMessageTab(tab) {
+  messageTab = tab;
+  messageSendTab.setAttribute('aria-pressed', String(tab === 'send'));
+  messageInboxTab.setAttribute('aria-pressed', String(tab === 'inbox'));
+  messageForm.hidden = tab !== 'send';
+  messageInbox.hidden = tab !== 'inbox';
+  setMessageStatus(messageReady ? '' : isDemoUser(currentUser) ? '테스트 계정에서는 실제 쪽지를 보낼 수 없어요.' : '동기화 연결 후 쪽지를 사용할 수 있어요.');
+  if (tab === 'inbox') {
+    if (currentMessageSession(messageSession) && messageReady) startMessageRecent(messageSession);
+    else void renderMessageInbox();
+  } else stopMessageRecent();
+}
+function openMessageDialog(tab = 'send') {
+  if (!currentUser) return;
+  closeHeaderGraphicMenu();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  if (!messageDialog.open) messageDialog.showModal();
+  switchMessageTab(tab);
+  messageClose.focus({ preventScroll: true });
+  if (!messageReady && cloudStarted && cloudIdentityMatches() && navigator.onLine && !messageSession) void startMessageSync(cloudSessionSerial);
+}
+messageSendTab.addEventListener('click', () => switchMessageTab('send'));
+messageInboxTab.addEventListener('click', () => switchMessageTab('inbox'));
+messageClose.addEventListener('click', () => messageDialog.close());
+messageDialog.addEventListener('click', event => { if (event.target === messageDialog) messageDialog.close(); });
+messageDialog.addEventListener('close', () => { if (!messageDialog.open) stopMessageRecent(); });
+document.getElementById('messageImageSettings').addEventListener('click', () => {
+  messageDialog.close();
+  if (headerGraphicMenu.hidden) toggleHeaderGraphicMenu();
 });
+messageForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const ctx = messageSession;
+  if (!currentMessageSession(ctx) || !messageReady || messageSending || !navigator.onLine) return;
+  const to = messageTo.value.trim();
+  const body = messageBody.value.trim();
+  if (!to || !body) { setMessageStatus('받는 사람과 내용을 입력해 주세요.', true); return; }
+  if (body.length > 1000 || ctx.user.length > 120) { setMessageStatus('쪽지 내용은 최대 1,000자까지 보낼 수 있어요.', true); return; }
+  messageSending = true;
+  updateMessageBadge();
+  setMessageStatus('보내는 중…');
+  try {
+    const address = await cloudEmailForUser(to);
+    if (!currentMessageSession(ctx)) return;
+    const recipient = await messageDirectory().doc(address).get({ source: 'server' });
+    if (!currentMessageSession(ctx)) return;
+    if (!recipient.exists) {
+      setMessageStatus('받는 사람을 찾지 못했어요. 이름을 확인해 주세요. 상대방도 최신 대시보드에 한 번 로그인해야 해요.', true);
+      return;
+    }
+    await recipient.ref.collection('inbox').doc().set({
+      senderUid: ctx.uid, senderAddress: ctx.address, senderName: ctx.user, body,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp(), readAt: null
+    });
+    if (!currentMessageSession(ctx)) return;
+    if (messageTo.value.trim() === to && messageBody.value.trim() === body) messageForm.reset();
+    setMessageStatus('쪽지를 보냈어요!');
+  } catch (error) {
+    if (!currentMessageSession(ctx)) return;
+    console.warn('Send message:', error);
+    setMessageStatus('쪽지를 보내지 못했어요. 연결을 확인하고 다시 시도해 주세요.', true);
+  } finally {
+    if (currentMessageSession(ctx)) { messageSending = false; updateMessageBadge(); }
+  }
+});
+window.addEventListener('online', () => {
+  updateMessageBadge();
+  if (cloudStarted && cloudIdentityMatches() && !messageReady) void startMessageSync(cloudSessionSerial);
+});
+window.addEventListener('offline', updateMessageBadge);
+
+let graphicPressTimer = null;
+let graphicPressStart = null;
+let graphicSuppressClickUntil = 0;
+function clearGraphicPress() {
+  clearTimeout(graphicPressTimer);
+  graphicPressTimer = null;
+  graphicPressStart = null;
+  headerGraphicWidget.classList.remove('graphic-pressing');
+}
+function graphicClick(event) {
+  if (Date.now() < graphicSuppressClickUntil) { event.preventDefault(); return; }
+  openMessageDialog(event.target.closest('#headerMessageBadge') ? 'inbox' : 'send');
+}
+headerGraphicTile.addEventListener('click', graphicClick);
+headerGraphicWidget.addEventListener('click', event => {
+  if (event.target === headerGraphicWidget && headerGraphicUrl && currentHeaderGraphicMode() === 'moving') graphicClick(event);
+});
+headerGraphicWidget.addEventListener('contextmenu', event => {
+  if (event.target.closest('#headerGraphicMenu')) return;
+  event.preventDefault();
+  if (Date.now() < graphicSuppressClickUntil) return;
+  clearGraphicPress();
+  if (event.pointerType !== 'mouse' && isMobileInputMode()) graphicSuppressClickUntil = Date.now() + 700;
+  toggleHeaderGraphicMenu();
+});
+headerGraphicWidget.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' || event.target.closest('#headerGraphicMenu, #headerMessageBadge')) return;
+  clearGraphicPress();
+  graphicPressStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  headerGraphicWidget.classList.add('graphic-pressing');
+  graphicPressTimer = setTimeout(() => {
+    if (!graphicPressStart) return;
+    graphicSuppressClickUntil = Date.now() + 1000;
+    graphicPressTimer = null;
+    if (headerGraphicMenu.hidden) toggleHeaderGraphicMenu();
+  }, 500);
+});
+document.addEventListener('pointermove', event => {
+  if (graphicPressStart && graphicPressStart.id === event.pointerId && Math.hypot(event.clientX - graphicPressStart.x, event.clientY - graphicPressStart.y) > 12) clearGraphicPress();
+});
+document.addEventListener('pointerup', event => {
+  if (graphicPressStart?.id === event.pointerId) {
+    if (!graphicPressTimer) graphicSuppressClickUntil = Date.now() + 700;
+    clearGraphicPress();
+  }
+});
+document.addEventListener('pointercancel', clearGraphicPress);
+
 async function selectHeaderGraphicMode(mode) {
   if (!currentUser || headerGraphicModeBusy || !validHeaderGraphicMode(mode)) return;
   const user = currentUser;

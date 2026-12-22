@@ -4665,9 +4665,20 @@ messageDialog.addEventListener('close', () => {
   headerGraphicTile.setAttribute('aria-expanded', String(!headerGraphicMenu.hidden));
   stopMessageRecent();
 });
-document.addEventListener('pointerdown', event => {
-  if (messageDialog.open && !messageDialog.contains(event.target) && !headerGraphicWidget.contains(event.target)) closeMessageDialog();
-});
+// 이미지 이동 경로 전체가 아니라, 실제 이미지/배지와 쪽지창만 내부로 취급한다.
+let messageDismissedOnTrack = false;
+function dismissMessageOutside(event) {
+  if (event.type === 'pointerdown') messageDismissedOnTrack = false;
+  const target = event.target;
+  if (!messageDialog.open || messageDialog.contains(target) || headerGraphicTile.contains(target)) return;
+  // 이동 경로의 빈 곳을 눌러 닫았을 때 같은 클릭에서 다시 열리지 않도록 한다.
+  if (headerGraphicWidget.contains(target)) messageDismissedOnTrack = true;
+  closeMessageDialog();
+}
+// 캡처 단계에서 처리하여 업무 드래그·설정 등 개별 동작의 전파 중단에도 닫힌다.
+// click은 키보드/구형 WebView 등 pointerdown 없이 발생하는 클릭에도 대응한다.
+document.addEventListener('pointerdown', dismissMessageOutside, true);
+document.addEventListener('click', dismissMessageOutside, true);
 document.addEventListener('keydown', event => {
   if (messageDialog.open && event.key === 'Escape' && !event.isComposing) {
     event.preventDefault();
@@ -4744,6 +4755,7 @@ function clearGraphicPress() {
   headerGraphicWidget.classList.remove('graphic-pressing');
 }
 function graphicClick(event) {
+  if (messageDismissedOnTrack) { messageDismissedOnTrack = false; return; }
   if (Date.now() < graphicSuppressClickUntil) { event.preventDefault(); return; }
   openMessageDialog(event.target.closest('#headerMessageBadge') ? 'inbox' : 'send');
 }

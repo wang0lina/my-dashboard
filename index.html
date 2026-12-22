@@ -1337,7 +1337,13 @@
   .cal-events .cal-repeat-toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
   :root.strawberry-pink-theme #calRepeatToggle button[aria-pressed="true"] { background: #f5b6c4; color: #64293c; border-color: #cc8498; }
   :root.strawberry-pink-theme #calRepeatToggle button[aria-pressed="false"] { background: var(--accent-bg-soft); color: #64293c; border-color: var(--accent-border-soft); }
-  .cal-repeat-fields[hidden], .cal-repeat-detail[hidden], .cal-repeat-month[hidden] { display: none !important; }
+  .cal-repeat-fields[hidden], .cal-repeat-detail[hidden], .cal-repeat-month[hidden], .cal-once-fields[hidden] { display: none !important; }
+  .cal-once-fields { display: flex; align-items: center; gap: 7px; margin: -3px 0 9px; padding: 5px 7px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border-soft); border-radius: 7px; }
+  .cal-once-fields label { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; font-size: 11px; color: #555; }
+  .cal-once-fields input { flex: 1; width: 0; min-width: 0; max-width: 140px; min-height: 30px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 3px 5px; font: inherit; font-size: 12px; }
+  .cal-once-clear { flex-shrink: 0; font: inherit; font-size: 11px; color: var(--accent-text, var(--accent)); background: transparent; border: 0; padding: 5px; cursor: pointer; }
+  .cal-once-clear[hidden] { display: none !important; }
+  .cal-repeat-edit .cal-once-fields { margin: 3px 0 0; }
   .cal-repeat-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border-soft); border-radius: 7px; padding: 8px; margin: -3px 0 9px; }
   .cal-repeat-fields label { display: flex; flex: 1 1 80px; min-width: 0; flex-direction: column; gap: 4px; font-size: 11px; color: #555; }
   .cal-repeat-fields .cal-repeat-month-mode { flex-basis: 128px; }
@@ -1359,7 +1365,8 @@
   .cal-repeat-edit .cal-repeat-fields { margin-top: 3px; margin-bottom: 0; }
   @media (max-width: 768px) {
     .cal-events .cal-repeat-toggle button { min-height: 36px; width: 34px; }
-    .cal-repeat-fields select, .cal-repeat-fields input { font-size: 16px; min-height: 38px; }
+    .cal-repeat-fields select, .cal-repeat-fields input, .cal-once-fields input { font-size: 16px; min-height: 38px; }
+    .cal-once-clear { min-height: 38px; padding: 7px; }
   }
   .cal-week-events {
     margin-top: 10px;
@@ -1955,6 +1962,10 @@
             </div>
             <button id="calEventAddBtn">추가</button>
           </div>
+          <div id="calOnceFields" class="cal-once-fields">
+            <label>시간 (선택)<input type="time" class="cal-once-time" aria-label="일회성 일정 시간"></label>
+            <button type="button" class="cal-once-clear" aria-label="시간 지우기" hidden>지우기</button>
+          </div>
           <div id="calRepeatFields" class="cal-repeat-fields" hidden></div>
           <div id="calEventList"></div>
         </div>
@@ -2290,10 +2301,13 @@ function monthlyDateFromKey(key) {
 function normalizeMonthlySkipDates(value, anchorKey = '') {
   return Array.isArray(value) ? [...new Set(value.filter(key => typeof key === 'string' && validDateKey(key) && key >= anchorKey))].sort() : [];
 }
+function normalizeMonthlyTime(value) {
+  return typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : '';
+}
 function normalizeMonthlyRepeat(value, anchorKey, stopBefore, skipDates) {
   if (!value || !MONTHLY_REPEAT_FREQUENCIES.includes(value.frequency) || !validDateKey(anchorKey)) return null;
   const date = monthlyDateFromKey(anchorKey);
-  const clean = { frequency: value.frequency, time: typeof value.time === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value.time) ? value.time : '' };
+  const clean = { frequency: value.frequency, time: normalizeMonthlyTime(value.time) };
   const byWeekday = clean.frequency === 'monthly' && value.monthMode === 'weekday';
   if (clean.frequency === 'weekly' || byWeekday) clean.weekday = Number.isInteger(value.weekday) && value.weekday >= 0 && value.weekday <= 6 ? value.weekday : date.getDay();
   if (byWeekday) {
@@ -2364,7 +2378,8 @@ function monthlyRepeatLabel(repeat) {
   return text + (repeat.time ? ' ' + repeat.time : '') + (repeat.stopBefore ? ' · ' + repeat.stopBefore.replace(/-/g, '.') + '부터 중단' : '');
 }
 function monthlyOccurrenceText(entry) {
-  return (entry.repeat ? '🔁 ' + (entry.repeat.time ? entry.repeat.time + ' ' : '') : '') + entry.event.text;
+  const time = entry.repeat ? entry.repeat.time : normalizeMonthlyTime(entry.event.time);
+  return (entry.repeat ? '🔁 ' : '') + (time ? time + ' ' : '') + entry.event.text;
 }
 // The first occurrence in a bounded search interval; never materialize infinite dates.
 function firstMonthlyOccurrence(repeat, anchorKey, fromKey = anchorKey, toKey = '') {
@@ -2678,6 +2693,9 @@ function sanitizeDashboardItem(item, kind, index, dateKey) {
       // Keep deletion scope independent from edits to the repeat pattern on another device.
       if (stopBefore) clean.repeatStopBefore = stopBefore;
       if (skipDates?.length) clean.repeatSkipDates = skipDates;
+    } else {
+      const time = normalizeMonthlyTime(item.time);
+      if (time) clean.time = time;
     }
   }
   if (kind === 'daily') {
@@ -4641,7 +4659,7 @@ function buildWorkTextExport(snapshot, pending, year, includePersonal = false, i
     const repeat = normalizeMonthlyRepeat(item.repeat, key, item.repeatStopBefore, item.repeatSkipDates);
     const date = repeat ? (year === 'all' ? firstMonthlyOccurrence(repeat, key) : firstMonthlyOccurrence(repeat, key, year + '-01-01', year + '-12-31')) : key;
     if (!date || !txtDateInYear(date, year)) return;
-    (monthlyExportMap[date] ||= []).push(repeat ? {...item, text: '🔁 ' + item.text + ' (' + monthlyRepeatLabel(repeat) + ', 시작 ' + key + (repeat.skipDates?.length ? ', 제외 날짜 ' + repeat.skipDates.join(', ') : '') + ')'} : item);
+    (monthlyExportMap[date] ||= []).push(repeat ? {...item, text: '🔁 ' + item.text + ' (' + monthlyRepeatLabel(repeat) + ', 시작 ' + key + (repeat.skipDates?.length ? ', 제외 날짜 ' + repeat.skipDates.join(', ') : '') + ')'} : {...item, text: monthlyOccurrenceText({event:item, repeat:null})});
   }));
   const monthly = Object.entries(monthlyExportMap).sort(([a], [b]) => a.localeCompare(b));
   const dailyTasks = daily.flatMap(([, items]) => items);
@@ -6288,6 +6306,8 @@ const calEventList = document.getElementById('calEventList');
 const calEventForm = document.getElementById('calEventForm');
 const calRepeatToggle = document.getElementById('calRepeatToggle');
 const calRepeatFields = document.getElementById('calRepeatFields');
+const calOnceFields = document.getElementById('calOnceFields');
+const calOnceTime = calOnceFields.querySelector('.cal-once-time');
 const repeatDeleteDialog = document.getElementById('repeatDeleteDialog');
 let repeatDeleteTarget = null;
 
@@ -6325,6 +6345,26 @@ repeatDeleteDialog.querySelectorAll('[data-repeat-delete]').forEach(btn => btn.a
 document.getElementById('repeatDeleteCancel').addEventListener('click', closeRepeatDeleteDialog);
 repeatDeleteDialog.addEventListener('cancel', event => { event.preventDefault(); closeRepeatDeleteDialog(); });
 repeatDeleteDialog.addEventListener('click', event => { if (event.target === repeatDeleteDialog) closeRepeatDeleteDialog(); });
+
+function monthlyOnceTimeFieldsHtml(time) {
+  return `<div class="cal-once-fields"><label>시간 (선택)<input type="time" class="cal-once-time" aria-label="일회성 일정 시간" value="${escapeHtml(normalizeMonthlyTime(time))}"></label>
+    <button type="button" class="cal-once-clear" aria-label="시간 지우기" ${normalizeMonthlyTime(time) ? '' : 'hidden'}>지우기</button></div>`;
+}
+function setMonthlyOnceTime(fields, value) {
+  const input = fields.querySelector('.cal-once-time');
+  input.value = normalizeMonthlyTime(value);
+  fields.querySelector('.cal-once-clear').hidden = !input.value;
+}
+function bindMonthlyOnceTime(fields) {
+  const input = fields.querySelector('.cal-once-time');
+  const clear = fields.querySelector('.cal-once-clear');
+  const refresh = () => { clear.hidden = !input.value; };
+  input.addEventListener('input', refresh);
+  input.addEventListener('change', refresh);
+  clear.addEventListener('click', () => setMonthlyOnceTime(fields, ''));
+  refresh();
+}
+bindMonthlyOnceTime(calOnceFields);
 
 function repeatOptions(values, selected) {
   return values.map(([value,label]) => `<option value="${value}"${String(value) === String(selected) ? ' selected' : ''}>${label}</option>`).join('');
@@ -6380,9 +6420,19 @@ function readMonthlyRepeatFields(fields, anchorKey) {
   }, anchorKey);
 }
 function setMonthlyRepeatMode(mode, reset = false) {
+  const wasRepeat = !calRepeatFields.hidden;
+  const savedTime = wasRepeat ? calRepeatFields.querySelector('.cal-repeat-time')?.value : calOnceTime.value;
   calRepeatToggle.querySelectorAll('button').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.repeatMode === mode)));
   calRepeatFields.hidden = mode !== 'repeat';
+  calOnceFields.hidden = mode === 'repeat';
   if (reset || !calRepeatFields.firstElementChild) initMonthlyRepeatFields(calRepeatFields, null, fmt(selectedCalDate));
+  if (reset) {
+    setMonthlyOnceTime(calOnceFields, '');
+  } else if (wasRepeat !== (mode === 'repeat')) {
+    // Preserve an already chosen time when switching between one-time and repeating.
+    if (mode === 'repeat') calRepeatFields.querySelector('.cal-repeat-time').value = normalizeMonthlyTime(savedTime);
+    else setMonthlyOnceTime(calOnceFields, savedTime);
+  }
   positionCalPopover();
 }
 calRepeatToggle.querySelectorAll('button').forEach(btn => {
@@ -6497,7 +6547,13 @@ function saveMonthlyEdit(entry, row) {
   const ev = (state.monthly[entry.anchorKey] || []).find(item => item.id === entry.event.id);
   if (!ev) return;
   ev.text = text;
-  if (entry.repeat) ev.repeat = readMonthlyRepeatFields(row.querySelector('.cal-repeat-fields'), entry.anchorKey);
+  if (entry.repeat) {
+    ev.repeat = readMonthlyRepeatFields(row.querySelector('.cal-repeat-fields'), entry.anchorKey);
+  } else {
+    const time = normalizeMonthlyTime(row.querySelector('.cal-once-time').value);
+    if (time) ev.time = time;
+    else delete ev.time;
+  }
 
   Object.keys(state.daily).forEach(d => {
     state.daily[d].forEach(t => { if (t.sourceMonthlyId === ev.id) t.text = text; });
@@ -6518,7 +6574,7 @@ function renderCalEvents() {
   calEventList.innerHTML = events.length
     ? events.map((entry, idx) => `<div class="cal-event-item">
         <div class="cal-event-row">
-          <span class="cal-event-text">${escapeHtml(entry.event.text)}${entry.repeat ? `<span class="cal-repeat-summary">🔁 ${escapeHtml(monthlyRepeatLabel(entry.repeat))}</span>` : ''}</span>
+          <span class="cal-event-text">${escapeHtml(entry.repeat ? entry.event.text : monthlyOccurrenceText(entry))}${entry.repeat ? `<span class="cal-repeat-summary">🔁 ${escapeHtml(monthlyRepeatLabel(entry.repeat))}</span>` : ''}</span>
           <span class="cal-event-actions">
             <span class="edit-btn" data-idx="${idx}" title="${entry.repeat ? '반복 일정 전체 수정' : '수정'}">✎수정</span>
             <span class="del-btn" data-idx="${idx}" title="${entry.repeat ? '반복 일정 삭제 옵션' : '삭제'}">×</span>
@@ -6527,7 +6583,7 @@ function renderCalEvents() {
         <div class="edit-input-row cal-repeat-edit" data-idx="${idx}" style="display:none">
           <div class="cal-repeat-edit-line"><textarea class="edit-input" rows="1">${escapeHtml(entry.event.text)}</textarea>
           <button class="edit-save-btn" data-idx="${idx}">저장</button></div>
-          ${entry.repeat ? '<div class="cal-repeat-fields"></div>' : ''}
+          ${entry.repeat ? '<div class="cal-repeat-fields"></div>' : monthlyOnceTimeFieldsHtml(entry.event.time)}
         </div>
       </div>`).join('')
     : '<div class="empty-note">등록된 일정이 없습니다</div>';
@@ -6564,12 +6620,14 @@ function renderCalEvents() {
         const input = row.querySelector('.edit-input');
         input.dataset.originalValue = input.value;
         if (entry.repeat) initMonthlyRepeatFields(row.querySelector('.cal-repeat-fields'), entry.repeat, entry.anchorKey);
+        else setMonthlyOnceTime(row.querySelector('.cal-once-fields'), entry.event.time);
         autoGrowTextarea(input);
         if (focusInputOnDesktop(input)) input.select();
       }
       positionCalPopover();
     });
   });
+  calEventList.querySelectorAll('.cal-once-fields').forEach(bindMonthlyOnceTime);
   calEventList.querySelectorAll('.edit-save-btn').forEach(el => {
     el.addEventListener('click', () => saveMonthlyEdit(events[Number(el.dataset.idx)], el.closest('.edit-input-row')));
   });
@@ -6591,6 +6649,10 @@ calEventAddBtn.addEventListener('click', () => {
   state.monthly[dStr] = state.monthly[dStr] || [];
   const event = { id: nextId(), text };
   if (!calRepeatFields.hidden) event.repeat = readMonthlyRepeatFields(calRepeatFields, dStr);
+  else {
+    const time = normalizeMonthlyTime(calOnceTime.value);
+    if (time) event.time = time;
+  }
   state.monthly[dStr].push(event);
   calEventInput.value = '';
   setMonthlyRepeatMode('once', true);
@@ -7307,7 +7369,7 @@ function collectSearchHits(data, query, filters, weekends) {
         occurrence = lastMonthlyOccurrence(repeat, key, todayKey);
       }
       if (!occurrence || !matchDate(occurrence)) return;
-      hits.push({source: 'Monthly', sortKey: occurrence, label: occurrence.replace(/-/g, '.'), text: repeat ? `🔁 ${item.text} (${monthlyRepeatLabel(repeat)})` : item.text});
+      hits.push({source: 'Monthly', sortKey: occurrence, label: occurrence.replace(/-/g, '.'), text: repeat ? `🔁 ${item.text} (${monthlyRepeatLabel(repeat)})` : monthlyOccurrenceText({event:item, repeat:null})});
     });
   });
   hits.sort((a, b) => b.sortKey.localeCompare(a.sortKey));

@@ -146,9 +146,11 @@
   .memo-title.empty { color: #aaa; font-weight: 400; font-style: italic; }
   .memo-body { margin-top: 8px; padding-left: 20px; }
   .memo-body-textarea {
+    display: block;
     width: 100%;
-    min-height: 100px;
-    resize: vertical;
+    height: 100px;
+    min-height: 60px;
+    resize: none;
     border: 1px solid var(--accent-border);
     border-radius: 8px;
     padding: 10px;
@@ -163,11 +165,35 @@
   /* Match the message text style on both PC and mobile, without changing controls. */
   #sideMemoPanel :is(.memo-title, .memo-title-input, .memo-body-textarea, .side-memo-hint, .empty-note) {
     font-size: 10px;
-    color: #7F7F7F;
+    color: #707070;
   }
   #sideMemoPanel :is(.memo-title-input, .memo-body-textarea)::placeholder {
-    color: #7F7F7F;
+    color: #707070;
     opacity: 1;
+  }
+  .memo-body-resizer {
+    height: 19px; display: flex; align-items: center; justify-content: center;
+    cursor: row-resize; touch-action: none; user-select: none;
+  }
+  .memo-body-resizer::before {
+    content: ''; width: 44px; height: 4px; border-radius: 3px;
+    background: var(--accent-border); transition: background .15s, width .15s;
+  }
+  .memo-body-resizer:hover::before, .memo-body-resizer.dragging::before, .memo-body-resizer:focus-visible::before {
+    width: 60px; background: var(--accent);
+  }
+  .memo-item { position: relative; }
+  .memo-item.memo-dragging { opacity: .55; }
+  .memo-item.memo-drop-before::before, .memo-item.memo-drop-after::after {
+    content: ''; position: absolute; left: 0; right: 0; height: 3px;
+    border-radius: 3px; background: var(--accent); pointer-events: none; z-index: 1;
+  }
+  .memo-item.memo-drop-before::before { top: 0; }
+  .memo-item.memo-drop-after::after { bottom: 0; }
+  #sideMemoList.memo-reordering, #sideMemoList.memo-reordering * { cursor: grabbing !important; user-select: none; }
+  @media (max-width: 768px) {
+    .memo-body-resizer { height: 26px; }
+    .memo-body-resizer::before { width: 54px; height: 5px; }
   }
 
   /* ---------- 위클리 Archive 창 ---------- */
@@ -3040,9 +3066,21 @@ function mergeItemArraysThreeWay(baseItems, localItems, remoteItems, canDelete =
 // Retain the existing three-way merge and deletion safeguards for each individual record.
 function mergeSideMemoListsThreeWay(baseItems, localItems, remoteItems, canDelete) {
   const merged = mergeItemArraysThreeWay(baseItems, localItems, remoteItems, canDelete);
-  const knownIds = new Set([...(baseItems || []), ...(remoteItems || [])].map(item => item?.id));
-  const newIds = new Set((localItems || []).map(item => item?.id).filter(id => id && !knownIds.has(id)));
-  return [...merged.filter(item => newIds.has(item.id)), ...merged.filter(item => !newIds.has(item.id))];
+  const ids = items => [...new Set((items || []).map(item => item?.id).filter(Boolean))];
+  const localIds = ids(localItems), baseIds = ids(baseItems);
+  const baseSet = new Set(baseIds), localSet = new Set(localIds);
+  const knownIds = new Set([...baseIds, ...ids(remoteItems)]);
+  const newIds = new Set(localIds.filter(id => !knownIds.has(id)));
+  const ordered = [...merged.filter(item => newIds.has(item.id)), ...merged.filter(item => !newIds.has(item.id))];
+  // A normal creation prepends new memos. Any other local ordering is a manual
+  // reorder. Merge content/deletions first, then apply that order only to the
+  // surviving locally known records, preserving concurrent remote additions.
+  const expected = [...localIds.filter(id => !baseSet.has(id)), ...baseIds.filter(id => localSet.has(id))];
+  if (sameJson(expected, localIds)) return ordered;
+  const byId = new Map(ordered.map(item => [item.id, item]));
+  const requested = localIds.filter(id => byId.has(id));
+  let index = 0;
+  return ordered.map(item => localSet.has(item.id) ? byId.get(requested[index++]) : item);
 }
 
 function mergeArrayMapThreeWay(baseMap, localMap, remoteMap, canDelete = () => false) {
@@ -7714,8 +7752,11 @@ const sideMemoPanel = document.getElementById('sideMemoPanel');
 const sideMemoCloseBtn = document.getElementById('sideMemoCloseBtn');
 const sideMemoAddBtn = document.getElementById('sideMemoAddBtn');
 const sideMemoListEl = document.getElementById('sideMemoList');
+let sideMemoDrag = null;
+let sideMemoContextUntil = 0;
 
 function setSideMemoOpen(open) {
+  if (!open && sideMemoDrag) finishSideMemoDrag(false);
   if (!open && sideMemoPanel.contains(document.activeElement)) {
     document.activeElement.blur();
   }
@@ -7750,6 +7791,7 @@ let sideMemoRenderedUser = null;
 function renderSideMemoList() {
   const memos = state.sideMemoList || [];
   const owner = canonicalUserId(currentUser);
+  if (sideMemoDrag && (sideMemoDrag.user !== currentUser || !sameJson(sideMemoDrag.startIds, memos.map(m => m.id)))) finishSideMemoDrag(false);
   if (sideMemoRenderedUser !== owner) {
     sideMemoListEl.replaceChildren();
     sideMemoRenderedUser = owner;
@@ -7788,6 +7830,7 @@ function renderSideMemoList() {
         </div>
         <div class="memo-body" data-id="${memo.id}">
           <textarea class="memo-body-textarea" data-id="${memo.id}" placeholder="메모를 입력하세요"></textarea>
+          <div class="memo-body-resizer" role="separator" tabindex="0" aria-label="메모 본문 높이 조절" aria-orientation="horizontal" aria-valuemin="60" aria-valuemax="1200" aria-valuenow="100" title="위아래로 드래그하여 높이 조절"></div>
         </div>`;
       bindSideMemoItem(item);
     }
@@ -7859,6 +7902,7 @@ function bindSideMemoItem(item) {
   });
   input.addEventListener('input', () => autoGrowTextarea(input, 100));
   const textarea = item.querySelector('.memo-body-textarea');
+  bindSideMemoResizer(item, textarea);
   textarea.addEventListener('input', () => {
     const memo = (state.sideMemoList || []).find(m => m.id === id);
     if (!memo) return;
@@ -7869,6 +7913,176 @@ function bindSideMemoItem(item) {
     scheduleSave();
   });
 }
+
+// Each memo keeps its own height on this device, just like the Daily/Weekly note split.
+function bindSideMemoResizer(item, textarea) {
+  const grip = item.querySelector('.memo-body-resizer');
+  const owner = currentUser;
+  const key = userScopedKey(`dashboardSideMemoHeight:${item.dataset.id}:`, owner);
+  const clamp = value => Math.round(Math.max(60, Math.min(1200, value)));
+  function apply(value) {
+    const px = clamp(value);
+    textarea.style.height = px + 'px';
+    grip.setAttribute('aria-valuenow', String(px));
+    return px;
+  }
+  let height = 100;
+  try {
+    const saved = parseFloat(localStorage.getItem(key));
+    if (Number.isFinite(saved) && saved > 0) height = saved;
+  } catch (_) {}
+  height = apply(height);
+  const save = () => {
+    if (owner !== currentUser || !item.isConnected) return;
+    try { localStorage.setItem(key, String(height)); } catch (_) {}
+  };
+  let drag = null;
+  grip.addEventListener('pointerdown', event => {
+    if (drag || sideMemoDrag || !event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    event.preventDefault();
+    drag = { pointerId: event.pointerId, y: event.clientY, height: textarea.getBoundingClientRect().height || height };
+    grip.classList.add('dragging');
+    try { grip.setPointerCapture(event.pointerId); } catch (_) {}
+  });
+  grip.addEventListener('pointermove', event => {
+    if (!drag || drag.pointerId !== event.pointerId || owner !== currentUser) return;
+    if (event.cancelable) event.preventDefault();
+    height = apply(drag.height + event.clientY - drag.y);
+  });
+  function finish(event) {
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag = null;
+    grip.classList.remove('dragging');
+    try { if (grip.hasPointerCapture(event.pointerId)) grip.releasePointerCapture(event.pointerId); } catch (_) {}
+    save();
+  }
+  grip.addEventListener('pointerup', finish);
+  grip.addEventListener('pointercancel', finish);
+  grip.addEventListener('lostpointercapture', finish);
+  grip.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    height = apply(height + (event.key === 'ArrowDown' ? 20 : -20));
+    save();
+  });
+}
+
+// Right-pointer dragging is restricted to memo headers, never text inputs or
+// edit/delete controls. Preview an insertion line and commit only on a valid drop.
+function sideMemoDragRow(event) {
+  if (!desktopTaskDrag(event) || !(event.target instanceof Element) || event.target.closest('.memo-edit-title-btn, .memo-del-btn, button, input, textarea, a')) return null;
+  const header = event.target.closest('.memo-header');
+  const item = header?.closest('.memo-item');
+  return item?.parentElement === sideMemoListEl ? item : null;
+}
+function sideMemoDragRows() {
+  return Array.from(sideMemoListEl.querySelectorAll('.memo-item'));
+}
+function sideMemoDropInside(x, y) {
+  const rect = sideMemoListEl.getBoundingClientRect();
+  return x >= rect.left - 12 && x <= rect.right + 12 && y >= rect.top - 12 && y <= rect.bottom + 12;
+}
+function moveSideMemoDrag(drag, x, y) {
+  drag.x = x; drag.y = y;
+  if (drag.marker) drag.marker.classList.remove('memo-drop-before', 'memo-drop-after');
+  drag.marker = null; drag.before = null; drag.valid = false;
+  if (!sideMemoDropInside(x, y)) return;
+  const peers = sideMemoDragRows().filter(row => row !== drag.row);
+  if (!peers.length) return;
+  drag.before = peers.find(row => {
+    const rect = row.querySelector('.memo-header').getBoundingClientRect();
+    return y < rect.top + rect.height / 2;
+  }) || null;
+  drag.marker = drag.before || peers[peers.length - 1];
+  drag.marker.classList.add(drag.before ? 'memo-drop-before' : 'memo-drop-after');
+  drag.valid = true;
+}
+function finishSideMemoDrag(commit) {
+  const drag = sideMemoDrag;
+  if (!drag) return;
+  sideMemoDrag = null;
+  sideMemoContextUntil = Date.now() + 500;
+  if (drag.frame !== null) cancelAnimationFrame(drag.frame);
+  try { if (sideMemoListEl.hasPointerCapture(drag.pointerId)) sideMemoListEl.releasePointerCapture(drag.pointerId); } catch (_) {}
+  drag.row.classList.remove('memo-dragging');
+  drag.marker?.classList.remove('memo-drop-before', 'memo-drop-after');
+  sideMemoListEl.classList.remove('memo-reordering');
+  if (!commit || !drag.active || !drag.valid || currentUser !== drag.user || !sideMemoPanel.classList.contains('open')) return;
+  const memos = state.sideMemoList || [];
+  if (!sameJson(drag.startIds, memos.map(m => m.id))) return;
+  const picked = memos.find(m => m.id === drag.row.dataset.id);
+  if (!picked) return;
+  const next = memos.filter(m => m.id !== picked.id);
+  const index = drag.before ? next.findIndex(m => m.id === drag.before.dataset.id) : next.length;
+  if (index < 0) return;
+  next.splice(index, 0, picked);
+  if (sameJson(next.map(m => m.id), drag.startIds)) return;
+  pushUndoSnapshot();
+  state.sideMemoList = next;
+  renderSideMemoList();
+  scheduleSave();
+}
+sideMemoListEl.addEventListener('pointerdown', event => {
+  if (!event.isPrimary || event.button !== 2 || sideMemoDrag || !sideMemoPanel.classList.contains('open')) return;
+  const row = sideMemoDragRow(event);
+  const rows = sideMemoDragRows();
+  if (!row || rows.length < 2) return;
+  event.preventDefault();
+  sideMemoDrag = { row, user: currentUser, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY,
+    x: event.clientX, y: event.clientY, startIds: rows.map(item => item.dataset.id), active: false, marker: null, before: null, valid: false, frame: null };
+  try { sideMemoListEl.setPointerCapture(event.pointerId); } catch (_) {}
+}, { passive: false });
+document.addEventListener('pointermove', event => {
+  const drag = sideMemoDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (!(event.buttons & 2)) { finishSideMemoDrag(false); return; }
+  if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 5) {
+    drag.active = true;
+    drag.row.classList.add('memo-dragging');
+    sideMemoListEl.classList.add('memo-reordering');
+    const scroll = () => {
+      if (sideMemoDrag !== drag) return;
+      const rect = sideMemoListEl.getBoundingClientRect();
+      const edge = Math.min(42, rect.height / 3);
+      if (sideMemoDropInside(drag.x, drag.y)) {
+        const delta = drag.y < rect.top + edge ? -Math.min(13, Math.ceil((rect.top + edge - drag.y) / 4)) :
+          drag.y > rect.bottom - edge ? Math.min(13, Math.ceil((drag.y - rect.bottom + edge) / 4)) : 0;
+        if (delta) {
+          const old = sideMemoListEl.scrollTop;
+          sideMemoListEl.scrollTop += delta;
+          if (old !== sideMemoListEl.scrollTop) moveSideMemoDrag(drag, drag.x, drag.y);
+        }
+      }
+      drag.frame = requestAnimationFrame(scroll);
+    };
+    drag.frame = requestAnimationFrame(scroll);
+  }
+  if (drag.active) {
+    if (event.cancelable) event.preventDefault();
+    moveSideMemoDrag(drag, event.clientX, event.clientY);
+  }
+}, { capture: true, passive: false });
+document.addEventListener('pointerup', event => {
+  const drag = sideMemoDrag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  if (drag.active) moveSideMemoDrag(drag, event.clientX, event.clientY);
+  if (event.cancelable) event.preventDefault();
+  finishSideMemoDrag(true);
+}, { capture: true, passive: false });
+document.addEventListener('pointercancel', event => {
+  if (sideMemoDrag?.pointerId === event.pointerId) finishSideMemoDrag(false);
+}, true);
+sideMemoListEl.addEventListener('lostpointercapture', event => {
+  if (sideMemoDrag?.pointerId === event.pointerId) finishSideMemoDrag(false);
+});
+document.addEventListener('pointerdown', () => { if (!sideMemoDrag) sideMemoContextUntil = 0; }, true);
+document.addEventListener('contextmenu', event => {
+  if (sideMemoDrag || Date.now() < sideMemoContextUntil || (sideMemoPanel.classList.contains('open') && sideMemoDragRow(event))) event.preventDefault();
+}, true);
+document.addEventListener('keydown', event => {
+  if (sideMemoDrag && event.key === 'Escape') finishSideMemoDrag(false);
+});
+window.addEventListener('blur', () => finishSideMemoDrag(false));
 
 function addSideMemo() {
   const memo = { id: nextId(), title: '', body: '', collapsed: false };
@@ -7918,6 +8132,7 @@ function deleteSideMemo(memoId) {
   const beforeRemoval = currentCloudSnapshot();
   pushUndoSnapshot();
   state.sideMemoList = (state.sideMemoList || []).filter(m => m.id !== memoId);
+  try { localStorage.removeItem(userScopedKey(`dashboardSideMemoHeight:${memoId}:`, currentUser)); } catch (_) {}
   renderSideMemoList();
   scheduleSave(beforeRemoval);
 }

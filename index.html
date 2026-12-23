@@ -399,13 +399,27 @@
   .message-status:empty { display: none; }
   .message-status.error { color: #b3261e; }
   .message-empty { margin: 6px 0; color: #777; font-size: 12px; }
-  #messageInbox { max-height: 210px; overflow: auto; }
-  .message-item { border: 1px solid #e9e9e9; border-radius: 7px; padding: 8px; margin-bottom: 5px; }
+  #messageInbox { max-height: 245px; overflow: auto; overscroll-behavior: contain; }
+  .message-item { border: 1px solid #e9e9e9; border-radius: 6px; margin-bottom: 4px; overflow: hidden; }
   .message-item.unread { border-color: var(--accent-border); background: var(--accent-bg-soft); }
-  .message-item-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; font-size: 12px; overflow-wrap: anywhere; }
-  .message-item-head span { color: #777; font-size: 10px; }
-  .message-item p { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
-  .message-item-actions { display: flex; justify-content: flex-end; gap: 5px; }
+  #messageDialog .message-preview-row {
+    width: 100%; display: grid; grid-template-columns: minmax(0, 70px) minmax(0, 1fr) 11px;
+    align-items: center; gap: 6px; text-align: left; border: 0; border-radius: 0;
+    background: transparent; color: #333; min-height: 29px; padding: 5px 7px;
+  }
+  .message-preview-sender, .message-preview-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .message-preview-sender { font-size: 11px; color: var(--accent-dark); }
+  .message-preview-text { font-size: 11px; color: #666; }
+  .message-item.unread .message-preview-text { color: var(--accent-dark); font-weight: 700; }
+  .message-preview-chevron { color: var(--accent-dark); font-size: 12px; justify-self: end; }
+  .message-item-detail { border-top: 1px solid var(--accent-border-soft); padding: 7px 8px 8px; background: #fff; }
+  .message-item-date { display: block; color: #777; font-size: 10px; }
+  .message-item-body { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 8px; max-height: 150px; overflow-y: auto; }
+  .message-item-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 5px; }
+  #messageDialog .message-delete-btn, #messageDialog .message-delete-confirm { color: #a12b2b; background: #fff6f6; border-color: #edcccc; }
+  .message-delete-check { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; margin-top: 6px; padding: 6px; border-radius: 5px; background: #fff2f2; color: #a12b2b; }
+  .message-delete-check span { flex: 1 1 100%; font-size: 11px; }
+  @media (max-width: 768px) { #messageDialog .message-preview-row { min-height: 32px; grid-template-columns: minmax(0, 65px) minmax(0, 1fr) 10px; } }
   .message-retention-hint { margin: 0 0 6px; font-size: 10px; color: #777; }
   .message-reply-form { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--accent-border); }
   .message-reply-form textarea { width: 100%; min-height: 54px; font: inherit; font-size: 13px; border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 8px; resize: vertical; background: #fff; }
@@ -4297,7 +4311,11 @@ let messageRetryTimer = null;
 const MESSAGE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 let messageRetentionTimer = null;
 let messageReplyId = '';
+let messageExpandedId = '';
+let messageDeleteConfirmId = '';
 const messageReplyDrafts = new Map();
+const messageDeletingIds = new Set();
+const messageDeletedIds = new Set();
 
 function currentMessageSession(ctx) {
   return !!ctx && messageSession === ctx && ctx.serial === cloudSessionSerial
@@ -4307,7 +4325,8 @@ function messageDirectory() { return firebaseDb.collection('dashboardMessageUser
 function messageInboxRef(ctx) { return messageDirectory().doc(ctx.address).collection('inbox'); }
 function messageIsRetained(message, now = Date.now()) {
   const created = message.createdAt?.toMillis?.();
-  return Number.isFinite(created) && now - created < MESSAGE_RETENTION_MS;
+  return !message.deletedAt && !messageDeletedIds.has(message.id)
+    && Number.isFinite(created) && now - created < MESSAGE_RETENTION_MS;
 }
 function retainedMessageEntries(now = Date.now()) {
   const map = new Map(messageRecent.map(m => [m.id, m]));
@@ -4322,17 +4341,20 @@ async function sweepExpiredMessages(ctx, force = false) {
   ctx.sweeping = true;
   ctx.lastSweep = now;
   try {
-    // 수신함 경로만 조회한다. 서버 규칙도 7일 지난 본인 쪽지의 삭제만 허용한다.
+    // 자동 만료는 서버가 7일 경과를 확인하고, 수동 삭제는 수신자의 명시적 삭제 표시가 있어야 한다.
     const expired = await messageInboxRef(ctx).where('createdAt', '<=', new Date(now - MESSAGE_RETENTION_MS)).limit(100).get({ source: 'server' });
     if (!currentMessageSession(ctx)) return;
-    for (let i = 0; i < expired.docs.length; i += 10) {
+    const marked = await messageInboxRef(ctx).where('deletedAt', '>', new Date(0)).limit(100).get({ source: 'server' });
+    if (!currentMessageSession(ctx)) return;
+    const docs = Array.from(new Map([...expired.docs, ...marked.docs].map(doc => [doc.id, doc])).values());
+    for (let i = 0; i < docs.length; i += 10) {
       if (!currentMessageSession(ctx) || !navigator.onLine) return;
       const batch = firebaseDb.batch();
-      expired.docs.slice(i, i + 10).forEach(doc => batch.delete(doc.ref));
-      await batch.commit();
+      docs.slice(i, i + 10).forEach(doc => batch.delete(doc.ref));
+      try { await batch.commit(); }
+      catch (error) { if (currentMessageSession(ctx)) console.warn('Message cleanup batch:', error); }
     }
-    // A large old mailbox is cleaned in bounded batches over successive sweeps.
-    if (expired.docs.length === 100) ctx.lastSweep = 0;
+    if (expired.docs.length === 100 || marked.docs.length === 100) ctx.lastSweep = 0;
   } catch (error) {
     if (currentMessageSession(ctx)) console.warn('Expired message cleanup:', error);
   } finally { ctx.sweeping = false; }
@@ -4367,6 +4389,9 @@ function updateMessageBadge() {
   const disabled = !messageReady || messageSending || !navigator.onLine;
   messageSend.disabled = disabled;
   messageInbox.querySelectorAll('.message-reply-send').forEach(button => { button.disabled = disabled; });
+  messageInbox.querySelectorAll('.message-delete-btn, .message-delete-confirm').forEach(button => {
+    button.disabled = !messageReady || !navigator.onLine || messageDeletingIds.has(button.dataset.messageId);
+  });
 }
 function stopMessageRecent() {
   if (messageRecentStop) { try { messageRecentStop(); } catch (_) {} }
@@ -4380,7 +4405,11 @@ function stopMessageSync() {
   clearInterval(messageRetentionTimer);
   messageRetentionTimer = null;
   messageReplyId = '';
+  messageExpandedId = '';
+  messageDeleteConfirmId = '';
   messageReplyDrafts.clear();
+  messageDeletingIds.clear();
+  messageDeletedIds.clear();
   if (messageUnreadStop) { try { messageUnreadStop(); } catch (_) {} }
   messageUnreadStop = null;
   stopMessageRecent();
@@ -4476,6 +4505,46 @@ function startMessageRecent(ctx) {
     void renderMessageInbox();
   });
 }
+function resetMessageInboxExpansion() {
+  messageExpandedId = '';
+  messageReplyId = '';
+  messageDeleteConfirmId = '';
+}
+async function deleteReceivedMessage(ctx, messageId) {
+  if (!currentMessageSession(ctx) || !messageReady || !navigator.onLine || messageDeletingIds.has(messageId)) return;
+  messageDeletingIds.add(messageId);
+  updateMessageBadge();
+  setMessageStatus('삭제 중…');
+  const ref = messageInboxRef(ctx).doc(messageId);
+  try {
+    // 수신자 본인의 명시적인 삭제 확인을 서버 시간으로 기록한다.
+    // 먼저 표시를 저장하면 연결이 끊겨도 다른 기기의 쪽지함에서 사라지고, 이후 자동 정리가 마무리한다.
+    await ref.update({ deletedAt: firebase.firestore.FieldValue.serverTimestamp() });
+    if (!currentMessageSession(ctx)) return;
+    messageDeletedIds.add(messageId);
+    messageUnread = messageUnread.filter(m => m.id !== messageId);
+    messageRecent = messageRecent.filter(m => m.id !== messageId);
+    messageReplyDrafts.delete(messageId);
+    if (messageExpandedId === messageId) resetMessageInboxExpansion();
+    messageDeleteConfirmId = '';
+    updateMessageBadge();
+    setMessageStatus('쪽지를 삭제했어요.');
+    if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
+    try { await ref.delete(); }
+    catch (error) {
+      // 삭제 표시는 이미 동기화되었다. 다음 정리 때 실제 문서 삭제를 다시 시도한다.
+      if (currentMessageSession(ctx)) { ctx.lastSweep = 0; console.warn('Message delete cleanup:', error); }
+    }
+  } catch (error) {
+    if (currentMessageSession(ctx)) {
+      console.warn('Message delete:', error);
+      setMessageStatus('쪽지를 삭제하지 못했어요. 다시 시도해 주세요.', true);
+      if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
+    }
+  } finally {
+    if (currentMessageSession(ctx)) { messageDeletingIds.delete(messageId); updateMessageBadge(); }
+  }
+}
 async function renderMessageInbox() {
   const ctx = messageSession;
   const serial = ++messageRenderSerial;
@@ -4486,6 +4555,7 @@ async function renderMessageInbox() {
   }));
   if (serial !== messageRenderSerial || !messageDialog.open || messageTab !== 'inbox') return;
   if (ctx && !currentMessageSession(ctx)) return;
+  if (messageExpandedId && !entries.some(m => m.id === messageExpandedId) && !messageInboxLoading && !messageDeletingIds.has(messageExpandedId)) resetMessageInboxExpansion();
   const active = document.activeElement;
   const focusReplyId = active?.classList?.contains('message-reply-input') ? active.dataset.replyId : '';
   const selectionStart = focusReplyId ? active.selectionStart : null;
@@ -4505,17 +4575,48 @@ async function renderMessageInbox() {
   const unreadIds = new Set(messageUnread.map(m => m.id));
   entries.forEach((m, i) => {
     const item = document.createElement('article');
-    item.className = 'message-item' + (!m.readAt && unreadIds.has(m.id) ? ' unread' : '');
-    const head = document.createElement('div');
-    head.className = 'message-item-head';
+    const expanded = messageExpandedId === m.id;
+    item.className = 'message-item' + (!m.readAt && unreadIds.has(m.id) ? ' unread' : '') + (expanded ? ' expanded' : '');
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'message-preview-row';
+    row.dataset.messageId = m.id;
+    row.setAttribute('aria-expanded', String(expanded));
     const name = document.createElement('strong');
+    name.className = 'message-preview-sender';
     name.textContent = names[i] || '발신자 확인 불가';
+    const snippet = document.createElement('span');
+    snippet.className = 'message-preview-text';
+    snippet.textContent = typeof m.body === 'string' ? m.body.replace(/\s+/g, ' ').trim() : '';
+    if (!m.readAt && unreadIds.has(m.id)) row.setAttribute('aria-label', '읽지 않은 쪽지 · ' + name.textContent + ' · ' + snippet.textContent);
+    const chevron = document.createElement('span');
+    chevron.className = 'message-preview-chevron';
+    chevron.setAttribute('aria-hidden', 'true');
+    chevron.textContent = expanded ? '⌄' : '›';
+    row.append(name, snippet, chevron);
+    row.addEventListener('click', async () => {
+      if (!currentMessageSession(ctx) || !messageIsRetained(m)) return;
+      const next = messageExpandedId === m.id ? '' : m.id;
+      resetMessageInboxExpansion();
+      messageExpandedId = next;
+      await renderMessageInbox();
+      const opened = Array.from(messageInbox.querySelectorAll('.message-preview-row')).find(el => el.dataset.messageId === m.id);
+      if (opened) {
+        opened.focus({ preventScroll: true });
+        if (next) opened.scrollIntoView({ block: 'nearest' });
+      }
+    });
+    item.append(row);
+    if (!expanded) { fragment.append(item); return; }
+    const detail = document.createElement('div');
+    detail.className = 'message-item-detail';
     const date = document.createElement('span');
+    date.className = 'message-item-date';
     date.textContent = m.createdAt?.toDate?.()?.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' }) || '';
-    head.append(name, date);
     const body = document.createElement('p');
+    body.className = 'message-item-body';
     body.textContent = typeof m.body === 'string' ? m.body : '';
-    item.append(head, body);
+    detail.append(date, body);
     const actions = document.createElement('div');
     actions.className = 'message-item-actions';
     if (!m.readAt && unreadIds.has(m.id)) {
@@ -4553,7 +4654,36 @@ async function renderMessageInbox() {
       });
       actions.append(reply);
     }
-    if (actions.childNodes.length) item.append(actions);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'message-delete-btn';
+    remove.dataset.messageId = m.id;
+    remove.textContent = '삭제';
+    remove.disabled = !messageReady || !navigator.onLine || messageDeletingIds.has(m.id);
+    remove.setAttribute('aria-expanded', String(messageDeleteConfirmId === m.id));
+    remove.addEventListener('click', () => {
+      if (!currentMessageSession(ctx) || !messageReady || !navigator.onLine) return;
+      messageDeleteConfirmId = messageDeleteConfirmId === m.id ? '' : m.id;
+      void renderMessageInbox();
+    });
+    actions.append(remove);
+    detail.append(actions);
+    if (messageDeleteConfirmId === m.id) {
+      const confirm = document.createElement('div');
+      confirm.className = 'message-delete-check';
+      const label = document.createElement('span');
+      label.textContent = '삭제하면 복구할 수 없어요.';
+      const cancel = document.createElement('button');
+      cancel.type = 'button'; cancel.textContent = '취소';
+      cancel.addEventListener('click', () => { messageDeleteConfirmId = ''; void renderMessageInbox(); });
+      const yes = document.createElement('button');
+      yes.type = 'button'; yes.textContent = '삭제하기'; yes.className = 'message-delete-confirm';
+      yes.dataset.messageId = m.id;
+      yes.disabled = !messageReady || !navigator.onLine || messageDeletingIds.has(m.id);
+      yes.addEventListener('click', () => void deleteReceivedMessage(ctx, m.id));
+      confirm.append(label, cancel, yes);
+      detail.append(confirm);
+    }
     if (names[i] && messageReplyId === m.id) {
       const form = document.createElement('form');
       form.className = 'message-reply-form';
@@ -4592,8 +4722,9 @@ async function renderMessageInbox() {
           if (currentMessageSession(ctx)) { messageSending = false; updateMessageBadge(); }
         }
       });
-      item.append(form);
+      detail.append(form);
     }
+    item.append(detail);
     fragment.append(item);
   });
   messageInbox.replaceChildren(fragment);
@@ -4607,6 +4738,7 @@ async function renderMessageInbox() {
   }
 }
 function switchMessageTab(tab) {
+  if (messageTab !== tab) resetMessageInboxExpansion();
   messageTab = tab;
   messageSendTab.setAttribute('aria-pressed', String(tab === 'send'));
   messageInboxTab.setAttribute('aria-pressed', String(tab === 'inbox'));
@@ -4638,6 +4770,7 @@ function positionMessageDialog() {
 }
 function closeMessageDialog() {
   if (!messageDialog.open) return;
+  resetMessageInboxExpansion();
   messageDialog.close();
   headerGraphicWidget.classList.remove('message-open');
   headerGraphicTile.setAttribute('aria-expanded', String(!headerGraphicMenu.hidden));
@@ -4661,6 +4794,7 @@ messageInboxTab.addEventListener('click', () => switchMessageTab('inbox'));
 messageClose.addEventListener('click', closeMessageDialog);
 messageDialog.addEventListener('close', () => {
   if (messageDialog.open) return;
+  resetMessageInboxExpansion();
   headerGraphicWidget.classList.remove('message-open');
   headerGraphicTile.setAttribute('aria-expanded', String(!headerGraphicMenu.hidden));
   stopMessageRecent();

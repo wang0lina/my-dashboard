@@ -3027,6 +3027,15 @@ function mergeItemArraysThreeWay(baseItems, localItems, remoteItems, canDelete =
   return result.concat(conflictCopies);
 }
 
+// A newly created side memo belongs at the top, not after the server's older items.
+// Retain the existing three-way merge and deletion safeguards for each individual record.
+function mergeSideMemoListsThreeWay(baseItems, localItems, remoteItems, canDelete) {
+  const merged = mergeItemArraysThreeWay(baseItems, localItems, remoteItems, canDelete);
+  const knownIds = new Set([...(baseItems || []), ...(remoteItems || [])].map(item => item?.id));
+  const newIds = new Set((localItems || []).map(item => item?.id).filter(id => id && !knownIds.has(id)));
+  return [...merged.filter(item => newIds.has(item.id)), ...merged.filter(item => !newIds.has(item.id))];
+}
+
 function mergeArrayMapThreeWay(baseMap, localMap, remoteMap, canDelete = () => false) {
   const result = {};
   const keys = new Set([
@@ -3070,7 +3079,7 @@ function mergeSettingsThreeWay(baseValue, localValue, remoteValue, intents = {})
   const remote = { ...defaults, ...(remoteValue || {}) };
   const result = {};
   Object.keys(defaults).forEach(key => {
-    if (key === 'sideMemoList') result[key] = mergeItemArraysThreeWay(base[key], local[key], remote[key], id => hasCloudDeleteIntent(intents, 'sideMemoList', '', id));
+    if (key === 'sideMemoList') result[key] = mergeSideMemoListsThreeWay(base[key], local[key], remote[key], id => hasCloudDeleteIntent(intents, 'sideMemoList', '', id));
     else if (sameJson(local[key], base[key])) result[key] = remote[key];
     else if (sameJson(remote[key], base[key]) || sameJson(local[key], remote[key])) result[key] = local[key];
     else result[key] = local[key];
@@ -7725,116 +7734,131 @@ document.addEventListener('click', event => {
   setSideMemoOpen(false);
 }, true);
 
-let lastSideMemoSignature = null;
+let sideMemoRenderedUser = null;
 
+// Keep memo DOM nodes keyed by ID. A server sync may change the order or another memo,
+// but must not remove the title draft or the keyboard/focus of the memo being edited.
 function renderSideMemoList() {
   const memos = state.sideMemoList || [];
-
-  // 메모 구조(순서, 제목, 접힘 상태)가 그대로면 목록을 다시 그리지 않는다.
-  // 동기화로 같은 내용이 다시 들어와도 입력 중인 칸과 스크롤이 튀지 않게 하기 위함이다.
-  const signature = JSON.stringify(memos.map(m => [m.id, m.title, m.collapsed]));
-  if (signature === lastSideMemoSignature) {
-    sideMemoListEl.querySelectorAll('.memo-body-textarea').forEach(t => {
-      if (t === document.activeElement) return;
-      const memo = memos.find(m => m.id === t.dataset.id);
-      if (memo && t.value !== memo.body) t.value = memo.body;
-    });
-    return;
+  const owner = canonicalUserId(currentUser);
+  if (sideMemoRenderedUser !== owner) {
+    sideMemoListEl.replaceChildren();
+    sideMemoRenderedUser = owner;
   }
-  lastSideMemoSignature = signature;
-
-  // 목록을 다시 그리기 전에 스크롤 위치와 입력 중이던 메모 입력창(id, 커서)을 기억해 둔다.
   const savedScrollTop = sideMemoListEl.scrollTop;
   const active = document.activeElement;
-  const activeInfo = active && sideMemoListEl.contains(active) && active.tagName === 'TEXTAREA' ? {
-    cls: active.className,
-    memoId: active.closest('[data-id]') ? active.closest('[data-id]').dataset.id : null,
-    start: active.selectionStart,
-    end: active.selectionEnd
-  } : null;
-  sideMemoListEl.innerHTML = memos.length
-    ? memos.map(memo => {
-        const titleText = memo.title ? escapeHtml(memo.title) : '(제목 없음)';
-        const titleClass = memo.title ? '' : 'empty';
-        return `
-        <div class="memo-item" data-id="${memo.id}">
-          <div class="memo-header" data-id="${memo.id}">
-            <span class="memo-toggle-icon">${memo.collapsed ? '▶' : '▼'}</span>
-            <span class="memo-title ${titleClass}">${titleText}</span>
-            <span class="edit-btn memo-edit-title-btn" data-id="${memo.id}" title="제목 수정">✎수정</span>
-            <span class="del-btn memo-del-btn" data-id="${memo.id}">×</span>
-          </div>
-          <div class="memo-title-edit-row edit-input-row" data-id="${memo.id}" style="display:none">
-            <textarea class="memo-title-input edit-input" placeholder="제목을 입력하세요" rows="1"></textarea>
-            <button class="memo-title-save-btn edit-save-btn" data-id="${memo.id}">저장</button>
-          </div>
-          <div class="memo-body" data-id="${memo.id}" ${memo.collapsed ? 'style="display:none"' : ''}>
-            <textarea class="memo-body-textarea" data-id="${memo.id}" placeholder="메모를 입력하세요"></textarea>
-          </div>
+  const activeItem = sideMemoListEl.contains(active) ? active.closest('.memo-item') : null;
+  const existing = new Map(Array.from(sideMemoListEl.querySelectorAll('.memo-item'), item => [item.dataset.id, item]));
+  const keep = new Set(memos.map(m => m.id));
+  for (const [id, item] of existing) {
+    if (!keep.has(id)) { item.remove(); existing.delete(id); }
+  }
+  const empty = sideMemoListEl.querySelector('.empty-note');
+  if (!memos.length) {
+    if (!empty) sideMemoListEl.innerHTML = '<div class="empty-note">등록된 메모가 없습니다. "+ 새 메모"로 추가해 보세요.</div>';
+    return;
+  }
+  if (empty) empty.remove();
+
+  const ordered = memos.map(memo => {
+    let item = existing.get(memo.id);
+    if (!item) {
+      item = document.createElement('div');
+      item.className = 'memo-item';
+      item.dataset.id = memo.id;
+      item.innerHTML = `
+        <div class="memo-header" data-id="${memo.id}">
+          <span class="memo-toggle-icon"></span>
+          <span class="memo-title"></span>
+          <span class="edit-btn memo-edit-title-btn" data-id="${memo.id}" title="제목 수정">✎수정</span>
+          <span class="del-btn memo-del-btn" data-id="${memo.id}">×</span>
+        </div>
+        <div class="memo-title-edit-row edit-input-row" data-id="${memo.id}" style="display:none">
+          <textarea class="memo-title-input edit-input" placeholder="제목을 입력하세요" rows="1"></textarea>
+          <button class="memo-title-save-btn edit-save-btn" data-id="${memo.id}">저장</button>
+        </div>
+        <div class="memo-body" data-id="${memo.id}">
+          <textarea class="memo-body-textarea" data-id="${memo.id}" placeholder="메모를 입력하세요"></textarea>
         </div>`;
-      }).join('')
-    : '<div class="empty-note">등록된 메모가 없습니다. "+ 새 메모"로 추가해 보세요.</div>';
-  sideMemoListEl.scrollTop = savedScrollTop;
-
-  sideMemoListEl.querySelectorAll('.memo-header').forEach(el => {
-    el.addEventListener('click', (e) => {
-      if (e.target.closest('.memo-edit-title-btn') || e.target.closest('.memo-del-btn')) return;
-      toggleSideMemo(el.dataset.id);
-    });
-  });
-  sideMemoListEl.querySelectorAll('.memo-del-btn').forEach(el => {
-    el.addEventListener('click', () => deleteSideMemo(el.dataset.id));
-  });
-  sideMemoListEl.querySelectorAll('.memo-edit-title-btn').forEach(el => {
-    el.addEventListener('click', () => {
-      const row = sideMemoListEl.querySelector(`.memo-title-edit-row[data-id="${el.dataset.id}"]`);
-      if (!row) return;
-      row.style.display = row.style.display === 'none' ? 'flex' : 'none';
-      if (row.style.display === 'flex') {
-        const input = row.querySelector('.memo-title-input');
-        const memo = (state.sideMemoList || []).find(m => m.id === el.dataset.id);
-        if (memo) input.value = memo.title;
-        input.dataset.originalValue = input.value;
-        autoGrowTextarea(input);
-        // 포커스가 목록을 아래로 끌고 가지 않도록 스크롤은 건드리지 않는다.
-        if (focusInputOnDesktop(input, { preventScroll: true })) {
-          input.setSelectionRange(input.value.length, input.value.length);
-        }
-      }
-    });
-  });
-  sideMemoListEl.querySelectorAll('.memo-title-save-btn').forEach(el => {
-    el.addEventListener('click', () => saveSideMemoTitle(el.dataset.id));
-  });
-  sideMemoListEl.querySelectorAll('.memo-title-input').forEach(input => {
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        saveSideMemoTitle(input.closest('.memo-title-edit-row').dataset.id);
-      } else if (e.key === 'Escape') cancelEditRow(input, input.closest('.memo-title-edit-row'));
-    });
-    input.addEventListener('input', () => autoGrowTextarea(input, 100));
-  });
-  sideMemoListEl.querySelectorAll('.memo-body-textarea').forEach(textarea => {
-    const memo = (state.sideMemoList || []).find(m => m.id === textarea.dataset.id);
-    if (memo) textarea.value = memo.body;
-    textarea.addEventListener('input', () => {
-      const memo = (state.sideMemoList || []).find(m => m.id === textarea.dataset.id);
-      if (!memo) return;
-      memo.body = textarea.value;
-      scheduleSave();
-    });
+      bindSideMemoItem(item);
+    }
+    const header = item.querySelector('.memo-header');
+    const title = header.querySelector('.memo-title');
+    const titleText = memo.title || '(제목 없음)';
+    if (title.textContent !== titleText) title.textContent = titleText;
+    title.classList.toggle('empty', !memo.title);
+    const toggle = header.querySelector('.memo-toggle-icon');
+    const titleRow = item.querySelector('.memo-title-edit-row');
+    const titleInput = titleRow.querySelector('.memo-title-input');
+    // Update an untouched, open title field from the server; never overwrite a draft.
+    if (titleRow.style.display === 'flex' && titleInput !== active && titleInput.value === titleInput.dataset.originalValue && titleInput.value !== memo.title) {
+      titleInput.value = memo.title;
+      titleInput.dataset.originalValue = memo.title;
+      autoGrowTextarea(titleInput);
+    }
+    const body = item.querySelector('.memo-body');
+    const editor = body.querySelector('.memo-body-textarea');
+    const collapsed = memo.collapsed && editor !== active;
+    const icon = collapsed ? '▶' : '▼';
+    if (toggle.textContent !== icon) toggle.textContent = icon;
+    const bodyDisplay = collapsed ? 'none' : '';
+    if (body.style.display !== bodyDisplay) body.style.display = bodyDisplay;
+    if (editor !== active && editor.value !== memo.body) editor.value = memo.body;
+    return item;
   });
 
-  // 값이 모두 채워진 뒤에 입력 중이던 칸의 포커스와 커서 위치를 되돌린다.
-  if (activeInfo) {
-    const restored = Array.from(sideMemoListEl.querySelectorAll(`.${activeInfo.cls.split(' ')[0]}`))
-      .find(el => !activeInfo.memoId || el.dataset.id === activeInfo.memoId);
-    if (restored && (restored === document.activeElement || focusInputOnDesktop(restored, { preventScroll: true }))) {
-      const limit = restored.value.length;
-      restored.setSelectionRange(Math.min(activeInfo.start, limit), Math.min(activeInfo.end, limit));
+  // Reorder siblings around an active memo without detaching that memo: even a
+  // mobile keyboard opened by a real tap should stay open when a sync arrives.
+  const activeIndex = ordered.indexOf(activeItem);
+  function placeBackwards(from, until, anchor) {
+    for (let i = from; i > until; i--) {
+      const item = ordered[i];
+      if (item.parentNode !== sideMemoListEl || item.nextSibling !== anchor) sideMemoListEl.insertBefore(item, anchor);
+      anchor = item;
     }
   }
+  placeBackwards(ordered.length - 1, activeIndex, null);
+  if (activeIndex >= 0) placeBackwards(activeIndex - 1, -1, activeItem);
+  if (sideMemoListEl.scrollTop !== savedScrollTop) sideMemoListEl.scrollTop = savedScrollTop;
+}
+
+function bindSideMemoItem(item) {
+  const id = item.dataset.id;
+  item.querySelector('.memo-header').addEventListener('click', e => {
+    if (e.target.closest('.memo-edit-title-btn') || e.target.closest('.memo-del-btn')) return;
+    toggleSideMemo(id);
+  });
+  item.querySelector('.memo-del-btn').addEventListener('click', () => deleteSideMemo(id));
+  const row = item.querySelector('.memo-title-edit-row');
+  const input = row.querySelector('.memo-title-input');
+  item.querySelector('.memo-edit-title-btn').addEventListener('click', () => {
+    row.style.display = row.style.display === 'none' ? 'flex' : 'none';
+    if (row.style.display !== 'flex') return;
+    const memo = (state.sideMemoList || []).find(m => m.id === id);
+    input.value = memo?.title || '';
+    input.dataset.originalValue = input.value;
+    autoGrowTextarea(input);
+    if (focusInputOnDesktop(input, { preventScroll: true })) input.setSelectionRange(input.value.length, input.value.length);
+  });
+  row.querySelector('.memo-title-save-btn').addEventListener('click', () => saveSideMemoTitle(id));
+  input.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      saveSideMemoTitle(id);
+    } else if (e.key === 'Escape') cancelEditRow(input, row);
+  });
+  input.addEventListener('input', () => autoGrowTextarea(input, 100));
+  const textarea = item.querySelector('.memo-body-textarea');
+  textarea.addEventListener('input', () => {
+    const memo = (state.sideMemoList || []).find(m => m.id === id);
+    if (!memo) return;
+    memo.body = textarea.value;
+    // If another device collapsed this memo while it was being edited, keep our
+    // editor open and save it as open when the user continues typing.
+    memo.collapsed = false;
+    scheduleSave();
+  });
 }
 
 function addSideMemo() {
@@ -7863,7 +7887,6 @@ function toggleSideMemo(memoId) {
   if (item) {
     item.querySelector('.memo-toggle-icon').textContent = memo.collapsed ? '▶' : '▼';
     item.querySelector('.memo-body').style.display = memo.collapsed ? 'none' : '';
-    lastSideMemoSignature = JSON.stringify((state.sideMemoList || []).map(m => [m.id, m.title, m.collapsed]));
   } else {
     renderSideMemoList();
   }
@@ -7877,6 +7900,7 @@ function saveSideMemoTitle(memoId) {
   const memo = (state.sideMemoList || []).find(m => m.id === memoId);
   if (!memo) return;
   memo.title = input.value.trim();
+  row.style.display = 'none';
   renderSideMemoList();
   scheduleSave();
 }

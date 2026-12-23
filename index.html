@@ -160,6 +160,15 @@
   }
   .memo-title-edit-row { margin-left: 20px; }
   .side-memo-hint { font-size: 11px; color: #999; margin-top: 8px; }
+  /* Match the message text style on both PC and mobile, without changing controls. */
+  #sideMemoPanel :is(.memo-title, .memo-title-input, .memo-body-textarea, .side-memo-hint, .empty-note) {
+    font-size: 10px;
+    color: #7F7F7F;
+  }
+  #sideMemoPanel :is(.memo-title-input, .memo-body-textarea)::placeholder {
+    color: #7F7F7F;
+    opacity: 1;
+  }
 
   /* ---------- 위클리 Archive 창 ---------- */
   .week-archive-overlay {

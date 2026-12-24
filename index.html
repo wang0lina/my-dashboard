@@ -6783,7 +6783,7 @@ function applyTheme(accentHex, darkHex) {
   const lighterWeekColor = mixWithWhite(accentHex, 0.45);
   root.setProperty('--week-event-first', accentHex);
   root.setProperty('--week-event-second', lighterWeekColor);
-  root.setProperty('--week-event-first-text', readableTextColor(accentHex));
+  root.setProperty('--week-event-first-text', '#ffffff');
   root.setProperty('--week-event-second-text', readableTextColor(lighterWeekColor));
   root.setProperty('--accent', isStrawberryPink ? '#a34463' : isCreamYellow ? '#806000' : accentHex);
   root.setProperty('--accent-dark', darkHex);

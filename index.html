@@ -1954,6 +1954,7 @@
       <div class="notification-actions">
         <button type="button" id="notificationEnableBtn">PC 알림 연결 확인</button>
         <button type="button" id="notificationTestBtn">테스트 알림</button>
+        <button type="button" id="mobileVibrationTestBtn" hidden>진동만 테스트</button>
         <button type="button" id="mobileBackgroundTestBtn" hidden>10초 후 테스트</button>
         <button type="button" id="mobileExactAlarmBtn" hidden>정시 알림 허용</button>
       </div>
@@ -5659,6 +5660,7 @@ const remindList = document.getElementById('remindList');
 const notificationStatus = document.getElementById('notificationStatus');
 const notificationEnableBtn = document.getElementById('notificationEnableBtn');
 const notificationTestBtn = document.getElementById('notificationTestBtn');
+const mobileVibrationTestBtn = document.getElementById('mobileVibrationTestBtn');
 const mobileExactAlarmBtn = document.getElementById('mobileExactAlarmBtn');
 const mobileBackgroundTestBtn = document.getElementById('mobileBackgroundTestBtn');
 const reminderToastContainer = document.getElementById('reminderToastContainer');
@@ -5687,7 +5689,9 @@ let windowsHelperAvailable = false;
 let windowsReminderSyncTimer = null;
 let windowsReminderSyncRunning = false;
 const IS_ANDROID_MOBILE = /Android/i.test(navigator.userAgent) || Boolean(window.WebToApk);
-const MOBILE_VIBRATION_PATTERN = [120, 100, 120]; // 짧게 두 번 (ms)
+const MOBILE_VIBRATION_PATTERN = [180, 120, 180]; // 짧게 두 번 (ms)
+let mobileVibrationTimer = null;
+let mobileVibrationTestTimer = null;
 // v2: silent 사용자 지정 채널 대신 기기의 일반 urgent 채널을 사용한다.
 // 이전 버전에서 등록한 미래 알림도 동일한 id로 재등록한다.
 const MOBILE_NOTIFICATION_STYLE = 2;
@@ -8513,16 +8517,42 @@ function mobileAlarmInexact() {
   try { return Boolean(b && typeof b.getAlarmPrecision === 'function' && b.getAlarmPrecision() === 'inexact'); }
   catch (_) { return false; }
 }
-function mobileVibrateTwice() {
-  if (!IS_ANDROID_MOBILE || document.hidden) return;
-  const b = mobileNativeBridge();
+// Native haptics and native notifications are independent. A notification bridge
+// need not be installed for a haptic bridge to work. A void return only means
+// the API was invoked, not that the physical motor actually vibrated.
+function mobileNativeSingleVibration(duration) {
+  if (!IS_ANDROID_MOBILE || document.hidden) return false;
   try {
-    if (b && typeof b.vibratePattern === 'function') {
-      b.vibratePattern(JSON.stringify(MOBILE_VIBRATION_PATTERN));
-    } else if (typeof navigator.vibrate === 'function') {
-      navigator.vibrate(MOBILE_VIBRATION_PATTERN);
-    }
+    const b = window.WebToApk;
+    if (b && typeof b.vibrate === 'function') return b.vibrate(duration) !== false;
   } catch (_) {}
+  return false;
+}
+function mobilePatternVibration(pattern) {
+  if (!IS_ANDROID_MOBILE || document.hidden) return false;
+  try {
+    const b = window.WebToApk;
+    if (b && typeof b.vibratePattern === 'function' && b.vibratePattern(JSON.stringify(pattern)) !== false) return true;
+  } catch (_) {}
+  try {
+    if (typeof navigator.vibrate === 'function') return navigator.vibrate(pattern) !== false;
+  } catch (_) {}
+  return false;
+}
+function mobileVibrateTwice() {
+  if (!IS_ANDROID_MOBILE || document.hidden) return false;
+  clearTimeout(mobileVibrationTimer);
+  const user = currentUser;
+  const [first, pause, second] = MOBILE_VIBRATION_PATTERN;
+  // Use the alternate single-pulse native API when available. Some APK builds
+  // handle a single vibration more reliably than the pattern bridge.
+  if (mobileNativeSingleVibration(first)) {
+    mobileVibrationTimer = setTimeout(() => {
+      if (currentUser === user && !document.hidden) mobileNativeSingleVibration(second);
+    }, first + pause);
+    return true;
+  }
+  return mobilePatternVibration(MOBILE_VIBRATION_PATTERN);
 }
 function mobileReminderPrefix(user = currentUser) {
   return 'dashboard-mobile-v1:' + encodeURIComponent(canonicalUserId(user)) + ':';
@@ -8692,10 +8722,12 @@ async function showMobileNotification(title, body, tag) {
           new Promise(resolve => setTimeout(() => resolve(null), 1500))]);
         if (registration) {
           await registration.showNotification(title, options);
+          if (!document.hidden) mobileVibrateTwice();
           return true;
         }
       }
       new Notification(title, options);
+      if (!document.hidden) mobileVibrateTwice();
       return true;
     } catch (_) {}
   }
@@ -8746,6 +8778,7 @@ function updateNotificationStatus(message = '', type = '') {
   notificationStatus.className = `notification-status ${statusType}`.trim();
   mobileExactAlarmBtn.hidden = !(IS_ANDROID_MOBILE && mobileCanSchedule() && mobileAlarmInexact());
   mobileBackgroundTestBtn.hidden = !(IS_ANDROID_MOBILE && mobileCanSchedule());
+  mobileVibrationTestBtn.hidden = !IS_ANDROID_MOBILE;
   if (IS_ANDROID_MOBILE) {
     notificationEnableBtn.textContent = mobileNotificationPermission() === 'granted' ? '모바일 알림 설정' : '모바일 알림 허용';
     notificationEnableBtn.disabled = false;
@@ -8997,6 +9030,26 @@ mobileBackgroundTestBtn.addEventListener('click', async () => {
         : '10초 후 테스트 예약됨 · 지금 홈 화면이나 다른 앱으로 이동해 보세요.', 'ok');
     } else updateNotificationStatus('예약 테스트에 실패했어요. Reminders 권한을 확인해 주세요.', 'error');
   } catch (_) { updateNotificationStatus('예약 테스트에 실패했어요. Reminders 권한을 확인해 주세요.', 'error'); }
+});
+// Motor-only diagnostic: no system notification, Firebase write, or reminder
+// schedule. The two distinct API calls can be compared by the person holding the phone.
+mobileVibrationTestBtn.addEventListener('click', () => {
+  if (!IS_ANDROID_MOBILE || document.hidden) return;
+  clearTimeout(mobileVibrationTestTimer);
+  clearTimeout(mobileVibrationTimer);
+  const user = currentUser;
+  mobileVibrationTestBtn.disabled = true;
+  const firstRequested = mobileNativeSingleVibration(350) || mobilePatternVibration([350]);
+  updateNotificationStatus('진동만 테스트 중 · 긴 진동 한 번 → 짧은 진동 두 번', 'ok');
+  mobileVibrationTestTimer = setTimeout(() => {
+    mobileVibrationTestBtn.disabled = false;
+    if (currentUser !== user || document.hidden) return;
+    const secondRequested = mobilePatternVibration(MOBILE_VIBRATION_PATTERN);
+    const hint = firstRequested || secondRequested
+      ? '진동 요청 완료 · 긴 진동 / 짧은 두 번 중 무엇이 느껴졌는지 확인해 주세요. 둘 다 안 오면 APK의 Vibrate 권한을 확인해야 해요.'
+      : '진동 API를 사용할 수 없어요. APK 제작 시 Vibrate 권한을 확인해 주세요.';
+    updateNotificationStatus(hint, firstRequested || secondRequested ? 'ok' : 'warn');
+  }, 950);
 });
 notificationTestBtn.addEventListener('click', async () => {
   if (IS_ANDROID_MOBILE) {

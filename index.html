@@ -11,6 +11,14 @@
 <title>Dashboard</title>
 <link rel="icon" id="faviconLink">
 <script>
+  // Apply this device's text preference before first paint; no cloud task data is changed.
+  try {
+    const size = Number(localStorage.getItem('dashboardFontSize') || 100);
+    if ([100, 125, 150, 175, 200].includes(size)) {
+      document.documentElement.style.setProperty('--dashboard-font-scale', String(size / 100));
+      document.documentElement.classList.toggle('text-enlarged', size > 100);
+    }
+  } catch (_) {}
   // PWA 리소스는 HTTPS에서만 연결한다. file:// 직접 실행 때 발생하는 무해한 CORS 오류를 피한다.
   if (location.protocol !== 'file:') {
     const manifestLink = document.createElement('link');
@@ -35,6 +43,9 @@
     --page-bg: #f5f2fa;
   }
   * { box-sizing: border-box; }
+  html { font-size: calc(16px * var(--dashboard-font-scale, 1)); }
+  /* Native controls without a more specific size also follow the user's text preference. */
+  button, input, select, textarea { font-size: 0.833333rem; }
   html, body {
     height: 100%;
     margin: 0;
@@ -61,7 +72,7 @@
     border: none;
     border-radius: 8px 0 0 8px;
     padding: 14px 8px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
     z-index: 50;
@@ -103,14 +114,14 @@
     justify-content: space-between;
     margin-bottom: 12px;
   }
-  .side-memo-header h3 { margin: 0; font-size: 15px; color: var(--accent); }
+  .side-memo-header h3 { margin: 0; font-size: 0.9375rem; color: var(--accent); }
   .side-memo-header-actions { display: flex; align-items: center; gap: 10px; }
   #sideMemoAddBtn {
     background: var(--accent-bg-soft);
     border: 1px solid var(--accent-border);
     border-radius: 6px;
     color: var(--accent);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     padding: 5px 10px;
     cursor: pointer;
@@ -118,7 +129,7 @@
   #sideMemoAddBtn:hover { background: var(--accent-bg); }
   .side-memo-close {
     cursor: pointer;
-    font-size: 18px;
+    font-size: 1.125rem;
     color: #999;
     background: none;
     border: none;
@@ -134,11 +145,11 @@
     cursor: pointer;
     padding: 4px 0;
   }
-  .memo-toggle-icon { flex-shrink: 0; font-size: 10px; color: #999; width: 12px; text-align: center; }
+  .memo-toggle-icon { flex-shrink: 0; font-size: 0.625rem; color: #999; width: 12px; text-align: center; }
   .memo-title {
     flex: 1;
     min-width: 0;
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     font-weight: 600;
     color: #333;
     word-break: break-word;
@@ -154,17 +165,17 @@
     border: 1px solid var(--accent-border);
     border-radius: 8px;
     padding: 10px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-family: inherit;
     background: var(--accent-bg-soft);
     line-height: 1.5;
     box-sizing: border-box;
   }
   .memo-title-edit-row { margin-left: 20px; }
-  .side-memo-hint { font-size: 11px; color: #999; margin-top: 8px; }
+  .side-memo-hint { font-size: 0.6875rem; color: #999; margin-top: 8px; }
   /* Match the message text style on both PC and mobile, without changing controls. */
   #sideMemoPanel :is(.memo-title, .memo-title-input, .memo-body-textarea, .side-memo-hint, .empty-note) {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: #48494B;
   }
   #sideMemoPanel :is(.memo-title-input, .memo-body-textarea)::placeholder {
@@ -227,7 +238,7 @@
     margin-bottom: 10px;
     flex-shrink: 0;
   }
-  .week-archive-header h3 { margin: 0; font-size: 15px; color: var(--accent); }
+  .week-archive-header h3 { margin: 0; font-size: 0.9375rem; color: var(--accent); }
   .week-archive-list { flex: 1; overflow-y: auto; }
   .archive-row {
     display: flex;
@@ -235,7 +246,7 @@
     gap: 8px;
     padding: 7px 0;
     border-bottom: 1px dashed #eee;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
   .archive-row input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; cursor: default; }
   .archive-row .archive-date { flex-shrink: 0; color: #888; white-space: nowrap; }
@@ -264,11 +275,11 @@
     box-shadow: 0 12px 34px rgba(72, 48, 96, 0.08);
   }
   .login-card h1 {
-    font-size: 18px;
+    font-size: 1.125rem;
     margin: 0 0 6px;
   }
   .login-card .sub {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: #888;
     margin-bottom: 18px;
     word-break: keep-all;
@@ -278,7 +289,7 @@
     padding: 10px 12px;
     border: 1px solid var(--accent-border);
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 0.875rem;
     margin-bottom: 12px;
   }
   /* 4칸 PIN 스타일: 단일 password 입력을 유지해 붙여넣기/기존 계정과 호환한다. */
@@ -286,7 +297,7 @@
     display: block;
     margin: 3px 0 0;
     color: #777;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .login-pin {
     position: relative;
@@ -307,7 +318,7 @@
     align-items: center;
     justify-content: center;
     border-bottom: 2px solid var(--accent-border);
-    font-size: 24px;
+    font-size: 1.5rem;
     font-weight: 600;
     color: var(--accent);
     transition: border-color .15s;
@@ -327,7 +338,7 @@
     border: 0;
     outline: none;
     opacity: 0;
-    font-size: 16px;
+    font-size: 1rem;
     cursor: text;
   }
   /* 4자보다 긴 기존 비밀번호도 변경 없이 입력할 수 있다. */
@@ -350,14 +361,14 @@
     border: none;
     padding: 10px 16px;
     border-radius: 6px;
-    font-size: 14px;
+    font-size: 0.875rem;
     font-weight: 600;
     cursor: pointer;
   }
   .login-card button:hover { background: var(--accent-dark); }
   .login-status {
     margin-top: 10px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: #b3261e;
     min-height: 14px;
     line-height: 1.45;
@@ -367,7 +378,7 @@
     padding-top: 12px;
     border-top: 1px solid #f0edf3;
     color: #777;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     line-height: 1.5;
   }
 
@@ -385,8 +396,8 @@
     position: relative;
   }
   .topbar .date-block { display: flex; align-items: baseline; gap: 10px; flex-shrink: 0; }
-  .topbar .date-main { font-size: 22px; font-weight: 700; }
-  .topbar .user-tag { font-size: 12px; color: #888; }
+  .topbar .date-main { font-size: 1.375rem; font-weight: 700; }
+  .topbar .user-tag { font-size: 0.75rem; color: #888; }
   .topbar .right-block { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 
   /* 상단 사진/GIF: 모바일에서 날짜·버튼 2줄의 오른쪽 공간만 사용한다. */
@@ -404,7 +415,7 @@
   .header-message-badge {
     position: absolute; right: -4px; top: -3px; z-index: 2; white-space: nowrap;
     min-width: 28px; padding: 3px 5px; border-radius: 12px; border: 1px solid var(--accent-border);
-    background: var(--accent-bg); color: var(--accent-dark); font-size: 11px; line-height: 1.15;
+    background: var(--accent-bg); color: var(--accent-dark); font-size: 0.6875rem; line-height: 1.15;
     font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.12);
   }
   /* 작은 비모달 쪽지창: 현재 이미지 바로 아래, 여백이 모자라면 화면 안쪽으로 조정. */
@@ -418,22 +429,22 @@
   #messageDialog:not([open]) { display: none; }
   .message-dialog-inner { padding: 10px; }
   .message-dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
-  .message-dialog-heading h3 { margin: 0; font-size: 13px; color: var(--accent-dark); }
-  #messageDialog button { font: inherit; font-size: 12px; border: 1px solid var(--accent-border); background: var(--accent-bg-soft); color: var(--accent-dark); border-radius: 6px; padding: 5px 8px; min-height: 28px; cursor: pointer; }
+  .message-dialog-heading h3 { margin: 0; font-size: 0.8125rem; color: var(--accent-dark); }
+  #messageDialog button { font: inherit; font-size: 0.75rem; border: 1px solid var(--accent-border); background: var(--accent-bg-soft); color: var(--accent-dark); border-radius: 6px; padding: 5px 8px; min-height: 28px; cursor: pointer; }
   #messageDialog button:disabled { opacity: .5; cursor: default; }
-  #messageDialog #messageClose { font-size: 18px; line-height: 1; border: 0; background: transparent; min-width: 28px; padding: 2px 5px; }
+  #messageDialog #messageClose { font-size: 1.125rem; line-height: 1; border: 0; background: transparent; min-width: 28px; padding: 2px 5px; }
   .message-tabs { display: flex; gap: 5px; margin-bottom: 8px; }
   .message-tabs button { flex: 1; }
   #messageDialog .message-tabs button[aria-pressed="true"], #messageDialog #messageSend { background: var(--accent); color: #fff; font-weight: 700; }
   #messageDialog [hidden] { display: none !important; }
   #messageForm { display: flex; flex-direction: column; gap: 5px; }
-  #messageForm label { font-size: 11px; color: var(--accent-dark); font-weight: 700; }
-  #messageForm input, #messageForm textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 10px; color: #7F7F7F; border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 8px; background: #fff; }
+  #messageForm label { font-size: 0.6875rem; color: var(--accent-dark); font-weight: 700; }
+  #messageForm input, #messageForm textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 0.625rem; color: #7F7F7F; border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 8px; background: #fff; }
   #messageForm textarea { resize: vertical; min-height: 64px; }
-  .message-status { color: var(--accent-dark); font-size: 11px; margin: 6px 0 0; line-height: 1.4; }
+  .message-status { color: var(--accent-dark); font-size: 0.6875rem; margin: 6px 0 0; line-height: 1.4; }
   .message-status:empty { display: none; }
   .message-status.error { color: #b3261e; }
-  .message-empty { margin: 6px 0; color: #777; font-size: 12px; }
+  .message-empty { margin: 6px 0; color: #777; font-size: 0.75rem; }
   #messageInbox { max-height: 245px; overflow: auto; overscroll-behavior: contain; }
   .message-item { border: 1px solid #e9e9e9; border-radius: 6px; margin-bottom: 4px; overflow: hidden; }
   .message-item.unread { border-color: var(--accent-border); background: var(--accent-bg-soft); }
@@ -443,39 +454,43 @@
     background: transparent; color: #333; min-height: 29px; padding: 5px 7px;
   }
   .message-preview-sender, .message-preview-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .message-preview-sender { font-size: 10px; color: #7F7F7F; }
-  .message-preview-text { font-size: 10px; color: #7F7F7F; }
+  .message-preview-sender { font-size: 0.625rem; color: #7F7F7F; }
+  .message-preview-sender-group { display: flex; align-items: baseline; gap: 4px; min-width: 0; }
+  .message-preview-sender-group .message-preview-sender { flex: 1 1 auto; }
+  .message-new { flex: 0 0 auto; font-size: 0.5rem; font-weight: 600; color: var(--accent); background: transparent; opacity: .85; white-space: nowrap; }
+  #messageDialog .message-item.unread .message-preview-row { grid-template-columns: minmax(0, 105px) minmax(0, 1fr) 11px; }
+  .message-preview-text { font-size: 0.625rem; color: #7F7F7F; }
   .message-item.unread .message-preview-text { font-weight: 700; }
-  .message-preview-chevron { color: var(--accent-dark); font-size: 12px; justify-self: end; }
+  .message-preview-chevron { color: var(--accent-dark); font-size: 0.75rem; justify-self: end; }
   .message-item-detail { border-top: 1px solid var(--accent-border-soft); padding: 7px 8px 8px; background: #fff; }
-  .message-item-date { display: block; color: #7F7F7F; font-size: 10px; }
-  .message-item-body { font-size: 10px; color: #7F7F7F; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 8px; max-height: 150px; overflow-y: auto; }
+  .message-item-date { display: block; color: #7F7F7F; font-size: 0.625rem; }
+  .message-item-body { font-size: 0.625rem; color: #7F7F7F; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 8px; max-height: 150px; overflow-y: auto; }
   .message-item-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 5px; }
   #messageDialog .message-delete-btn, #messageDialog .message-delete-confirm { color: #a12b2b; background: #fff6f6; border-color: #edcccc; }
   .message-delete-check { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; margin-top: 6px; padding: 6px; border-radius: 5px; background: #fff2f2; color: #a12b2b; }
-  .message-delete-check span { flex: 1 1 100%; font-size: 11px; }
+  .message-delete-check span { flex: 1 1 100%; font-size: 0.6875rem; }
   @media (max-width: 768px) { #messageDialog .message-preview-row { min-height: 32px; grid-template-columns: minmax(0, 65px) minmax(0, 1fr) 10px; } }
-  .message-retention-hint { margin: 0 0 6px; font-size: 10px; color: #777; }
+  .message-retention-hint { margin: 0 0 6px; font-size: 0.625rem; color: #777; }
   .message-reply-form { display: flex; flex-direction: column; gap: 5px; margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--accent-border); }
-  .message-reply-form textarea { width: 100%; min-height: 54px; font: inherit; font-size: 10px; color: #7F7F7F; border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 8px; resize: vertical; background: #fff; }
+  .message-reply-form textarea { width: 100%; min-height: 54px; font: inherit; font-size: 0.625rem; color: #7F7F7F; border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 8px; resize: vertical; background: #fff; }
   #messageForm input::placeholder, #messageForm textarea::placeholder, .message-reply-form textarea::placeholder { color: #7F7F7F; opacity: 1; }
   #messageDialog .message-reply-send { align-self: flex-end; background: var(--accent); color: #fff; font-weight: 700; }
-  #messageDialog #messageImageSettings { margin-top: 7px; padding: 2px 0; min-height: 22px; border: 0; background: transparent; font-size: 10px; text-decoration: underline; }
+  #messageDialog #messageImageSettings { margin-top: 7px; padding: 2px 0; min-height: 22px; border: 0; background: transparent; font-size: 0.625rem; text-decoration: underline; }
   @media (max-width: 768px) {
     #messageDialog { width: min(280px, calc(100vw - 20px)); }
     #messageDialog button { min-height: 32px; }
   }
   .header-graphic-tile.has-image { border-color: transparent; background: transparent; padding: 0; }
   .header-graphic-tile img { display: block; width: 100%; height: 100%; object-fit: contain; border-radius: 8px; }
-  .header-graphic-placeholder { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 600; line-height: 1.15; }
-  .header-graphic-placeholder strong { font-size: 20px; line-height: 1; font-weight: 400; }
+  .header-graphic-placeholder { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.59375rem; font-weight: 600; line-height: 1.15; }
+  .header-graphic-placeholder strong { font-size: 1.25rem; line-height: 1; font-weight: 400; }
   .header-graphic-tile [hidden], .header-graphic-menu[hidden] { display: none !important; }
   .header-graphic-menu {
     position: absolute; right: 0; top: calc(100% + 6px); z-index: 68; width: min(228px, calc(100vw - 24px));
     border: 1px solid var(--accent-border-soft); border-radius: 10px; background: #fff;
     padding: 12px; box-shadow: 0 10px 28px rgba(0,0,0,.13);
   }
-  .header-graphic-menu h3 { font-size: 13px; margin: 0 0 8px; }
+  .header-graphic-menu h3 { font-size: 0.8125rem; margin: 0 0 8px; }
   .header-graphic-actions { display: flex; gap: 6px; }
   .header-graphic-mode-options { display: flex; gap: 6px; margin-bottom: 9px; }
   .header-graphic-mode-options button[aria-pressed="true"] {
@@ -485,10 +500,10 @@
   .header-graphic-actions button {
     flex: 1; min-height: 38px; padding: 5px 8px; border: 1px solid var(--accent-border);
     border-radius: 7px; background: var(--accent-bg-soft); color: var(--accent-dark);
-    font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    font: inherit; font-size: 0.71875rem; font-weight: 600; cursor: pointer;
   }
   .header-graphic-actions button:disabled { opacity: .5; cursor: default; }
-  .header-graphic-status { font-size: 10.5px; line-height: 1.4; color: #777; margin-top: 8px; overflow-wrap: anywhere; }
+  .header-graphic-status { font-size: 0.65625rem; line-height: 1.4; color: #777; margin-top: 8px; overflow-wrap: anywhere; }
   .header-graphic-status.error { color: #b3261e; }
 
   .sync-wrap { position: relative; }
@@ -520,30 +535,30 @@
     z-index: 46;
   }
   .pending-panel.open { display: flex; }
-  .pending-panel h3 { margin: 0 0 10px; font-size: 13px; color: var(--accent); }
+  .pending-panel h3 { margin: 0 0 10px; font-size: 0.8125rem; color: var(--accent); }
   .pending-add-row { display: flex; gap: 6px; margin-bottom: 10px; }
   .pending-add-row input {
-    flex: 1; min-width: 0; font: inherit; font-size: 12px;
+    flex: 1; min-width: 0; font: inherit; font-size: 0.75rem;
     padding: 6px 8px; border: 1px solid var(--accent-border); border-radius: 6px;
   }
   .pending-add-row button {
-    font: inherit; font-size: 12px; padding: 6px 10px; cursor: pointer;
+    font: inherit; font-size: 0.75rem; padding: 6px 10px; cursor: pointer;
     border: 1px solid var(--accent-border); border-radius: 6px;
     background: var(--accent-bg-soft); color: var(--accent);
   }
   .pending-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; }
-  .pending-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #eee; font-size: 13px; }
+  .pending-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #eee; font-size: 0.8125rem; }
   .pending-item > span:not(.pending-actions) { flex: 1; word-break: break-word; }
   .pending-item.done span { text-decoration: line-through; color: #aaa; }
   .pending-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
   .pending-actions > span { flex: 0 0 auto; }
   .pending-item.editing { gap: 6px; }
   .pending-edit-input {
-    flex: 1; min-width: 0; font: inherit; font-size: 13px;
+    flex: 1; min-width: 0; font: inherit; font-size: 0.8125rem;
     padding: 5px 7px; border: 1px solid var(--accent-border); border-radius: 6px;
   }
-  .pending-empty { font-size: 12px; color: #999; padding: 8px 0; }
-  .pending-feedback { flex: 0 0 auto; color: var(--accent-dark); font-size: 11.5px; line-height: 1.4; margin-top: 7px; }
+  .pending-empty { font-size: 0.75rem; color: #999; padding: 8px 0; }
+  .pending-feedback { flex: 0 0 auto; color: var(--accent-dark); font-size: 0.71875rem; line-height: 1.4; margin-top: 7px; }
   .pending-feedback:empty { display: none; }
   .pending-feedback.error { color: #b3261e; }
   .sync-status-btn {
@@ -557,7 +572,7 @@
     background: #fff;
     color: #666;
     font: inherit;
-    font-size: 11px;
+    font-size: 0.6875rem;
     cursor: pointer;
     white-space: nowrap;
   }
@@ -589,8 +604,8 @@
     z-index: 45;
   }
   .sync-popover.open { display: block; }
-  .sync-popover h3 { margin: 0 0 7px; font-size: 13px; }
-  .sync-detail { min-height: 34px; margin-bottom: 10px; color: #777; font-size: 11.5px; line-height: 1.45; }
+  .sync-popover h3 { margin: 0 0 7px; font-size: 0.8125rem; }
+  .sync-detail { min-height: 34px; margin-bottom: 10px; color: #777; font-size: 0.71875rem; line-height: 1.45; }
   .sync-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
   .sync-actions button {
     min-height: 36px;
@@ -600,7 +615,7 @@
     background: var(--accent-bg-soft);
     color: var(--accent-dark);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -613,7 +628,7 @@
     flex-direction: column;
     gap: 7px;
   }
-  .txt-export-options label { font-size: 11.5px; color: #555; }
+  .txt-export-options label { font-size: 0.71875rem; color: #555; }
   .txt-export-options .txt-check { display: flex; align-items: center; gap: 5px; cursor: pointer; }
   .txt-export-options input[type="checkbox"] { accent-color: var(--accent); margin: 0; flex-shrink: 0; }
   .txt-export-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 7px; align-items: center; }
@@ -621,7 +636,7 @@
     min-height: 36px;
     width: 100%;
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     border: 1px solid var(--accent-border);
     border-radius: 7px;
     padding: 6px;
@@ -629,7 +644,7 @@
   .txt-export-row select { background: #fff; color: #555; }
   .txt-export-row button { background: var(--accent); color: #fff; font-weight: 700; cursor: pointer; }
   .txt-export-row button:hover { background: var(--accent-dark); }
-  .txt-export-status { font-size: 11px; color: var(--accent-dark); line-height: 1.4; }
+  .txt-export-status { font-size: 0.6875rem; color: var(--accent-dark); line-height: 1.4; }
   .txt-export-status:empty { display: none; }
 
   .search-wrap { position: relative; flex: 1; min-width: 0; max-width: 420px; }
@@ -639,7 +654,7 @@
     padding: 9px 59px 9px 14px;
     border: 1px solid var(--accent-border);
     border-radius: 20px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     background: var(--accent-bg-soft);
   }
   .search-input:focus { outline: none; border-color: var(--accent); background: #fff; }
@@ -654,7 +669,7 @@
     background: transparent;
     color: var(--accent-dark);
     font: inherit;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -688,7 +703,7 @@
     background: var(--accent-bg-soft);
     border-bottom: 1px solid var(--accent-border-soft);
   }
-  .search-filter-field { min-width: 0; display: flex; flex-direction: column; gap: 4px; color: #555; font-size: 11px; }
+  .search-filter-field { min-width: 0; display: flex; flex-direction: column; gap: 4px; color: #555; font-size: 0.6875rem; }
   .search-filter-field label { font-weight: 600; }
   .search-filter-field select, .search-filter-field input {
     min-width: 0;
@@ -700,7 +715,7 @@
     background: #fff;
     color: #444;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .search-filter-wide { grid-column: 1 / -1; }
   .search-filter-actions { display: flex; gap: 6px; justify-content: flex-end; }
@@ -711,15 +726,15 @@
     color: var(--accent-dark);
     background: #fff;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     cursor: pointer;
   }
   .search-filter-actions button[type="submit"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
-  .search-filter-error { color: #b3261e; font-size: 11px; }
+  .search-filter-error { color: #b3261e; font-size: 0.6875rem; }
   .search-filter-error:empty { display: none; }
   .search-results { display: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain; max-height: 360px; }
   .search-results.open { display: block; }
-  .search-result-count { padding: 7px 12px; color: #777; font-size: 11px; border-bottom: 1px solid var(--accent-border-soft); }
+  .search-result-count { padding: 7px 12px; color: #777; font-size: 0.6875rem; border-bottom: 1px solid var(--accent-border-soft); }
   .search-more-btn { display: block; margin: 8px auto; }
   .search-result-row {
     display: flex;
@@ -728,13 +743,13 @@
     padding: 9px 14px;
     border-bottom: 1px solid #f2f2f2;
     cursor: pointer;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
   .search-result-row:last-child { border-bottom: none; }
   .search-result-row:hover { background: var(--accent-bg-soft); }
   .search-result-source {
     flex-shrink: 0;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
     color: var(--accent);
     background: var(--accent-bg);
@@ -742,11 +757,11 @@
     padding: 2px 6px;
     white-space: nowrap;
   }
-  .search-result-date { flex-shrink: 0; color: #888; font-size: 11.5px; white-space: nowrap; }
+  .search-result-date { flex-shrink: 0; color: #888; font-size: 0.71875rem; white-space: nowrap; }
   .search-result-text { flex: 1; min-width: 0; word-break: break-word; color: #333; }
-  .search-empty { padding: 14px; text-align: center; color: #999; font-size: 12.5px; }
+  .search-empty { padding: 14px; text-align: center; color: #999; font-size: 0.78125rem; }
   .switch-user-link {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--accent);
     cursor: pointer;
     text-decoration: underline;
@@ -761,11 +776,11 @@
     border-radius: 17px;
     background: #fff;
     color: #777;
-    font-size: 11px;
+    font-size: 0.6875rem;
     cursor: pointer;
     white-space: nowrap;
   }
-  .weekend-toggle-btn strong { font-size: 10px; }
+  .weekend-toggle-btn strong { font-size: 0.625rem; }
   .weekend-toggle-btn.on {
     background: var(--accent);
     border-color: var(--accent);
@@ -778,7 +793,7 @@
     border-radius: 50%;
     border: 1px solid var(--accent-border-soft);
     background: var(--accent-bg-soft);
-    font-size: 16px;
+    font-size: 1rem;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -794,7 +809,7 @@
     border-radius: 50%;
     border: 1px solid var(--accent-border-soft);
     background: var(--accent-bg-soft);
-    font-size: 16px;
+    font-size: 1rem;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -808,7 +823,7 @@
     transform: none;
     width: 190px;
   }
-  .theme-popover h3 { font-size: 13px; margin: 0 0 10px; }
+  .theme-popover h3 { font-size: 0.8125rem; margin: 0 0 10px; }
   .theme-swatch-grid {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
@@ -833,7 +848,7 @@
     cursor: pointer;
     border: 2px solid transparent;
     background: var(--accent-bg-soft);
-    font-size: 15px;
+    font-size: 0.9375rem;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -864,14 +879,14 @@
     z-index: 20;
   }
   .bell-popover.open { display: block; }
-  .bell-popover h3 { font-size: 13px; margin: 0 0 10px; }
+  .bell-popover h3 { font-size: 0.8125rem; margin: 0 0 10px; }
   .notification-status {
     margin-bottom: 8px;
     padding: 8px 10px;
     border-radius: 6px;
     background: #f6f6f6;
     color: #666;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     line-height: 1.45;
   }
   .notification-status.ok { background: #edf7ef; color: #24713a; }
@@ -890,7 +905,7 @@
     border-radius: 6px;
     background: var(--accent-bg-soft);
     color: var(--accent-dark);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -918,8 +933,8 @@
     pointer-events: auto;
     animation: reminderToastIn 0.2s ease-out;
   }
-  .reminder-toast strong { display: block; margin-bottom: 5px; font-size: 14px; color: #333; }
-  .reminder-toast span { display: block; font-size: 13px; line-height: 1.45; color: #555; }
+  .reminder-toast strong { display: block; margin-bottom: 5px; font-size: 0.875rem; color: #333; }
+  .reminder-toast span { display: block; font-size: 0.8125rem; line-height: 1.45; color: #555; }
   .reminder-toast button {
     position: absolute;
     top: 8px;
@@ -927,7 +942,7 @@
     border: 0;
     background: transparent;
     color: #777;
-    font-size: 18px;
+    font-size: 1.125rem;
     cursor: pointer;
   }
   @keyframes reminderToastIn {
@@ -939,7 +954,7 @@
     padding: 8px 10px;
     border: 1px solid var(--accent-border);
     border-radius: 6px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     margin-bottom: 8px;
   }
   .bell-popover .add-btn {
@@ -949,7 +964,7 @@
     border: none;
     padding: 8px;
     border-radius: 6px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
     margin-bottom: 10px;
@@ -958,12 +973,12 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     padding: 6px 0;
     border-top: 1px dashed #eee;
   }
-  .reminder-row .rm-del { color: #b3261e; cursor: pointer; font-size: 12px; }
-  .empty-note { font-size: 12px; color: #999; padding: 6px 0; }
+  .reminder-row .rm-del { color: #b3261e; cursor: pointer; font-size: 0.75rem; }
+  .empty-note { font-size: 0.75rem; color: #999; padding: 6px 0; }
 
   .main-grid {
     flex: 1;
@@ -995,9 +1010,9 @@
     gap: 8px;
     margin-bottom: 10px;
   }
-  .panel-header h2 { font-size: 14px; margin: 0; }
-  .header-date { font-size: 12px; color: #888; font-weight: 400; margin-left: 4px; }
-  .nav-btns { display: flex; align-items: center; gap: 14px; font-size: 12px; }
+  .panel-header h2 { font-size: 0.875rem; margin: 0; }
+  .header-date { font-size: 0.75rem; color: #888; font-weight: 400; margin-left: 4px; }
+  .nav-btns { display: flex; align-items: center; gap: 14px; font-size: 0.75rem; }
   .date-nav { display: flex; align-items: center; gap: 6px; }
   .date-nav button {
     background: var(--accent-bg-soft);
@@ -1006,14 +1021,14 @@
     width: 22px;
     height: 22px;
     cursor: pointer;
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
-  .date-nav .cur-label { font-size: 12px; color: #555; min-width: 90px; text-align: center; }
+  .date-nav .cur-label { font-size: 0.75rem; color: #555; min-width: 90px; text-align: center; }
   .today-btn {
     background: var(--accent-bg-soft);
     border: 1px solid var(--accent-border);
     border-radius: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--accent);
     padding: 6px 16px;
@@ -1052,15 +1067,15 @@
     width: 60px;
   }
   .split-note { flex: 1; min-height: 40px; display: flex; flex-direction: column; padding-top: 3px; }
-  .split-note h3 { font-size: 12px; margin: 0 0 6px; color: var(--accent); }
-  .note-week-label { font-size: 11px; color: #999; font-weight: 400; }
+  .split-note h3 { font-size: 0.75rem; margin: 0 0 6px; color: var(--accent); }
+  .note-week-label { font-size: 0.6875rem; color: #999; font-weight: 400; }
   .split-note textarea {
     flex: 1;
     resize: none;
     border: 1px solid var(--accent-border);
     border-radius: 6px;
     padding: 8px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-family: inherit;
     background: var(--accent-bg-soft);
   }
@@ -1078,7 +1093,7 @@
     border-radius: inherit;
     transition: width 0.2s;
   }
-  .progress-label { font-size: 11.5px; color: #888; margin-bottom: 10px; }
+  .progress-label { font-size: 0.71875rem; color: #888; margin-bottom: 10px; }
 
   .cal-linked-events { margin-bottom: 10px; }
   .cal-linked-events:empty { margin-bottom: 0; }
@@ -1086,7 +1101,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--accent);
     background: var(--accent-bg);
     border-radius: 6px;
@@ -1100,7 +1115,7 @@
     padding: 8px 10px;
     border: 1px solid var(--accent-border);
     border-radius: 6px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .add-row textarea {
     resize: none;
@@ -1114,7 +1129,7 @@
     border: none;
     padding: 8px 12px;
     border-radius: 6px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -1144,7 +1159,7 @@
     .task-reorder-in-progress :is(#dailyList, #weeklyList) [data-reorder-id] .txt { cursor: grabbing; user-select: none; -webkit-user-select: none; }
   }
   .task-cross-drop-target { background: var(--accent-bg-soft); box-shadow: inset 0 0 0 2px var(--accent); border-radius: 7px; }
-  .task-drag-preview { position: fixed; z-index: 1000; pointer-events: none; max-width: min(280px, 35vw); padding: 8px 12px; border: 1px solid var(--accent-border); background: #fff; color: var(--accent-text, #333); border-radius: 7px; box-shadow: 0 3px 12px rgba(0,0,0,.18); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .94; }
+  .task-drag-preview { position: fixed; z-index: 1000; pointer-events: none; max-width: min(280px, 35vw); padding: 8px 12px; border: 1px solid var(--accent-border); background: #fff; color: var(--accent-text, #333); border-radius: 7px; box-shadow: 0 3px 12px rgba(0,0,0,.18); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .94; }
 
   .task-item {
     display: flex;
@@ -1157,18 +1172,18 @@
   .star-btn {
     color: transparent;
     -webkit-text-stroke: 1px #ccc;
-    font-size: 15px;
+    font-size: 0.9375rem;
     line-height: 1;
     cursor: pointer;
     flex-shrink: 0;
     margin-top: 1px;
   }
   .star-btn.active { color: #f5c518; -webkit-text-stroke: 1px #d9a800; }
-  .task-item .txt { flex: 1; font-size: 11px; line-height: 1.4; word-break: break-word; }
+  .task-item .txt { flex: 1; font-size: 0.6875rem; line-height: 1.4; word-break: break-word; }
   .task-item.done .txt { color: #aaa; text-decoration: line-through; }
   .del-btn {
     color: #b3261e;
-    font-size: 13px;
+    font-size: 0.8125rem;
     cursor: pointer;
     padding: 0 2px;
     flex-shrink: 0;
@@ -1176,7 +1191,7 @@
   .task-item-main { flex: 1; min-width: 0; }
   .txt-row { display: flex; align-items: flex-start; gap: 6px; }
   .subnote-add-btn {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--accent);
     cursor: pointer;
     white-space: nowrap;
@@ -1185,7 +1200,7 @@
   }
   .subnote-add-btn:hover { text-decoration: underline; }
   .edit-btn {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--accent);
     cursor: pointer;
     white-space: nowrap;
@@ -1199,7 +1214,7 @@
     padding: 5px 8px;
     border: 1px solid var(--accent-border);
     border-radius: 5px;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
   .edit-input-row textarea {
     resize: none;
@@ -1213,7 +1228,7 @@
     border: none;
     padding: 5px 10px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: 0.75rem;
     cursor: pointer;
   }
   .cal-event-item { border-bottom: 1px dashed #eee; padding: 4px 0; }
@@ -1224,7 +1239,7 @@
     display: flex;
     align-items: flex-start;
     gap: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: #888;
     padding: 3px 0;
     border-left: 2px solid var(--accent-border);
@@ -1236,7 +1251,7 @@
     color: var(--accent);
     cursor: pointer;
     flex-shrink: 0;
-    font-size: 11px;
+    font-size: 0.6875rem;
     white-space: nowrap;
   }
   .subnote-edit-btn:hover { text-decoration: underline; }
@@ -1244,7 +1259,7 @@
     color: #b3261e;
     cursor: pointer;
     flex-shrink: 0;
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1;
     padding: 2px 5px;
     border-radius: 4px;
@@ -1257,7 +1272,7 @@
     padding: 5px 8px;
     border: 1px solid var(--accent-border);
     border-radius: 5px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .subnote-input-row textarea, .subnote-edit-row textarea {
     resize: none;
@@ -1271,12 +1286,12 @@
     border: none;
     padding: 5px 10px;
     border-radius: 5px;
-    font-size: 12px;
+    font-size: 0.75rem;
     cursor: pointer;
   }
   .tag-badge {
     display: inline-block;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--accent);
     background: var(--accent-bg);
     border-radius: 4px;
@@ -1286,7 +1301,7 @@
 
   .weekly-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px dashed #eee; }
   .weekly-item .top-row { display: flex; align-items: center; gap: 8px; }
-  .weekly-item .txt { flex: 1; font-size: 11px; line-height: 1.4; word-break: break-word; }
+  .weekly-item .txt { flex: 1; font-size: 0.6875rem; line-height: 1.4; word-break: break-word; }
   .weekly-item input.weekly-checkbox { cursor: pointer; }
   .weekly-item.done .txt { color: #aaa; text-decoration: line-through; }
   .next-week-btn {
@@ -1294,7 +1309,7 @@
     background: var(--accent-bg-soft);
     border: 1px solid var(--accent-border);
     border-radius: 6px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--accent);
     padding: 4px 8px;
     cursor: pointer;
@@ -1319,7 +1334,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     margin-bottom: 6px;
   }
   .mini-cal-header button {
@@ -1328,7 +1343,7 @@
     border-radius: 4px;
     width: 18px;
     height: 18px;
-    font-size: 10px;
+    font-size: 0.625rem;
     cursor: pointer;
   }
   .mini-cal-grid {
@@ -1336,9 +1351,9 @@
     grid-template-columns: repeat(7, 1fr);
     gap: 2px;
     text-align: center;
-    font-size: 10px;
+    font-size: 0.625rem;
   }
-  .mini-cal-dow { color: #999; font-size: 9.5px; }
+  .mini-cal-dow { color: #999; font-size: 0.59375rem; }
   .mini-cal-cell {
     aspect-ratio: 1;
     display: flex;
@@ -1346,7 +1361,7 @@
     justify-content: center;
     border-radius: 4px;
     cursor: pointer;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
   }
   .mini-cal-cell:hover { background: var(--accent-bg); }
   .mini-cal-cell.empty { cursor: default; }
@@ -1383,9 +1398,9 @@
     align-content: stretch;
     gap: 0px 4px;
     text-align: center;
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
-  .cal-dow { color: #999; font-size: 10.5px; padding-bottom: 1px; }
+  .cal-dow { color: #999; font-size: 0.65625rem; padding-bottom: 1px; }
   .cal-cell {
     position: relative;
     min-height: 14px;
@@ -1396,7 +1411,7 @@
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: #333;
   }
   .cal-cell:hover { background: #f6f4ee; }
@@ -1431,37 +1446,37 @@
     padding: 12px;
     z-index: 40;
   }
-  .cal-events h3 { font-size: 12.5px; margin: 0 0 6px; color: #555; }
+  .cal-events h3 { font-size: 0.78125rem; margin: 0 0 6px; color: #555; }
   .cal-events .cal-entry-row { align-items: flex-end; gap: 5px; }
   .cal-events .cal-entry-row textarea { min-width: 0; flex: 1; }
   .cal-events .cal-entry-row > button { flex-shrink: 0; padding: 8px 9px; }
   .cal-repeat-toggle { display: flex; align-self: stretch; align-items: flex-end; gap: 2px; flex-shrink: 0; }
-  .cal-events .cal-repeat-toggle button { display: flex; align-items: center; justify-content: center; width: 32px; min-height: 34px; padding: 3px; background: var(--accent-bg-soft); color: var(--accent-text, var(--accent)); border: 1px solid var(--accent-border-soft); border-radius: 6px; font-size: 14px; line-height: 1; }
+  .cal-events .cal-repeat-toggle button { display: flex; align-items: center; justify-content: center; width: 32px; min-height: 34px; padding: 3px; background: var(--accent-bg-soft); color: var(--accent-text, var(--accent)); border: 1px solid var(--accent-border-soft); border-radius: 6px; font-size: 0.875rem; line-height: 1; }
   .cal-events .cal-repeat-toggle button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
   :root.strawberry-pink-theme #calRepeatToggle button[aria-pressed="true"] { background: #f5b6c4; color: #64293c; border-color: #cc8498; }
   :root.strawberry-pink-theme #calRepeatToggle button[aria-pressed="false"] { background: var(--accent-bg-soft); color: #64293c; border-color: var(--accent-border-soft); }
   .cal-repeat-fields[hidden], .cal-repeat-detail[hidden], .cal-repeat-month[hidden], .cal-once-fields[hidden] { display: none !important; }
   .cal-once-fields { display: flex; align-items: center; gap: 7px; margin: -3px 0 9px; padding: 5px 7px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border-soft); border-radius: 7px; }
-  .cal-once-fields label { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; font-size: 11px; color: #555; }
-  .cal-once-fields input { flex: 1; width: 0; min-width: 0; max-width: 140px; min-height: 30px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 3px 5px; font: inherit; font-size: 12px; }
-  .cal-once-clear { flex-shrink: 0; font: inherit; font-size: 11px; color: var(--accent-text, var(--accent)); background: transparent; border: 0; padding: 5px; cursor: pointer; }
+  .cal-once-fields label { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; font-size: 0.6875rem; color: #555; }
+  .cal-once-fields input { flex: 1; width: 0; min-width: 0; max-width: 140px; min-height: 30px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 3px 5px; font: inherit; font-size: 0.75rem; }
+  .cal-once-clear { flex-shrink: 0; font: inherit; font-size: 0.6875rem; color: var(--accent-text, var(--accent)); background: transparent; border: 0; padding: 5px; cursor: pointer; }
   .cal-once-clear[hidden] { display: none !important; }
   .cal-repeat-edit .cal-once-fields { margin: 3px 0 0; }
   .cal-repeat-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 7px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border-soft); border-radius: 7px; padding: 8px; margin: -3px 0 9px; }
-  .cal-repeat-fields label { display: flex; flex: 1 1 80px; min-width: 0; flex-direction: column; gap: 4px; font-size: 11px; color: #555; }
+  .cal-repeat-fields label { display: flex; flex: 1 1 80px; min-width: 0; flex-direction: column; gap: 4px; font-size: 0.6875rem; color: #555; }
   .cal-repeat-fields .cal-repeat-month-mode { flex-basis: 128px; }
   .cal-repeat-fields .cal-repeat-ordinal { flex-basis: 104px; }
-  .cal-repeat-fields select, .cal-repeat-fields input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 4px; font-family: inherit; font-size: 12px; }
+  .cal-repeat-fields select, .cal-repeat-fields input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 32px; border: 1px solid var(--accent-border); border-radius: 5px; background: #fff; color: #333; padding: 4px; font-family: inherit; font-size: 0.75rem; }
   #repeatDeleteDialog { width: min(352px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--accent-border); border-radius: 12px; background: white; color: #333; box-shadow: 0 16px 40px rgba(0,0,0,.2); }
   #repeatDeleteDialog:not([open]) { display: none; }
   #repeatDeleteDialog::backdrop { background: rgba(0,0,0,.32); }
   .repeat-delete-body { display: flex; flex-direction: column; gap: 9px; padding: 18px; }
-  .repeat-delete-body h3 { font-size: 16px; color: var(--accent-text, var(--accent)); margin: 0; }
-  #repeatDeleteDescription { font-size: 13px; color: #666; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 100px; overflow-y: auto; margin: 0 0 4px; }
-  .repeat-delete-choice { width: 100%; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border); border-radius: 8px; font: inherit; font-size: 14px; font-weight: 600; color: var(--accent-text, var(--accent-dark)); cursor: pointer; }
-  .repeat-delete-choice small { font-size: 12px; font-weight: 400; line-height: 1.4; color: #666; }
-  #repeatDeleteCancel { padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 7px; font: inherit; font-size: 14px; color: #555; cursor: pointer; }
-  .cal-repeat-summary { display: block; font-size: 10px; line-height: 1.35; color: var(--accent-text, var(--accent)); margin-top: 3px; }
+  .repeat-delete-body h3 { font-size: 1rem; color: var(--accent-text, var(--accent)); margin: 0; }
+  #repeatDeleteDescription { font-size: 0.8125rem; color: #666; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 100px; overflow-y: auto; margin: 0 0 4px; }
+  .repeat-delete-choice { width: 100%; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; background: var(--accent-bg-soft); border: 1px solid var(--accent-border); border-radius: 8px; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--accent-text, var(--accent-dark)); cursor: pointer; }
+  .repeat-delete-choice small { font-size: 0.75rem; font-weight: 400; line-height: 1.4; color: #666; }
+  #repeatDeleteCancel { padding: 10px; background: #fff; border: 1px solid #ddd; border-radius: 7px; font: inherit; font-size: 0.875rem; color: #555; cursor: pointer; }
+  .cal-repeat-summary { display: block; font-size: 0.625rem; line-height: 1.35; color: var(--accent-text, var(--accent)); margin-top: 3px; }
   .cal-event-item .cal-repeat-edit { display: none; flex-direction: column; align-items: stretch; }
   .cal-repeat-edit-line { display: flex; align-items: flex-end; gap: 5px; }
   .cal-repeat-edit-line textarea { flex: 1; min-width: 0; }
@@ -1476,11 +1491,11 @@
     #calEventForm .cal-repeat-fields .cal-repeat-ordinal { flex-basis: 104px; }
     #calEventForm .cal-repeat-fields .cal-repeat-time-label { flex: 1 0 175px; min-width: 175px; max-width: 240px; }
     #calEventForm .cal-once-fields input { flex: 0 1 210px; width: 210px; min-width: 175px; max-width: 240px; }
-    #calEventForm .cal-repeat-fields input[type="time"], #calEventForm .cal-once-fields input[type="time"] { font-size: 13px; padding: 4px 8px; }
+    #calEventForm .cal-repeat-fields input[type="time"], #calEventForm .cal-once-fields input[type="time"] { font-size: 0.8125rem; padding: 4px 8px; }
   }
   @media (max-width: 768px) {
     .cal-events .cal-repeat-toggle button { min-height: 36px; width: 34px; }
-    .cal-repeat-fields select, .cal-repeat-fields input, .cal-once-fields input { font-size: 16px; min-height: 38px; }
+    .cal-repeat-fields select, .cal-repeat-fields input, .cal-once-fields input { font-size: 1rem; min-height: 38px; }
     .cal-once-clear { min-height: 38px; padding: 7px; }
   }
   .cal-week-events {
@@ -1493,13 +1508,13 @@
   }
   #monthlyWeekEvents .cal-linked-row:nth-child(odd) { background: var(--week-event-first, #7c4dcc); color: var(--week-event-first-text, #fff); }
   #monthlyWeekEvents .cal-linked-row:nth-child(even) { background: var(--week-event-second, #b59ae0); color: var(--week-event-second-text, #222); }
-  .cal-week-events h3 { font-size: 12.5px; margin: 0 0 6px; color: var(--accent); }
+  .cal-week-events h3 { font-size: 0.78125rem; margin: 0 0 6px; color: var(--accent); }
   .cal-event-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     padding: 6px 0;
     border-bottom: 1px dashed #eee;
   }
@@ -1585,7 +1600,7 @@
       color: #777;
       min-height: 44px;
       font-family: inherit;
-      font-size: 13px;
+      font-size: 0.8125rem;
       font-weight: 500;
       cursor: pointer;
     }
@@ -1608,7 +1623,7 @@
     .topbar { z-index: 40; }
     .topbar .theme-popover { position: fixed; left: 12px; right: 12px; top: 120px; width: auto; max-height: min(65vh, 420px); overflow-y: auto; z-index: 60; }
     .topbar .date-block { flex: 1 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
-    .topbar .date-main { font-size: 16px; }
+    .topbar .date-main { font-size: 1rem; }
     .topbar .right-block { flex: 1 1 100%; min-width: 0; justify-content: flex-start; gap: 5px; overflow-x: auto; padding-bottom: 2px; }
     .topbar .right-block > * { flex-shrink: 0; }
     /* 사진/GIF는 날짜·툴바 옆에 고정하고 검색창은 전체 너비를 유지한다. */
@@ -1636,13 +1651,13 @@
     .sync-popover { position: fixed; top: 112px; left: 12px; right: 12px; width: auto; max-height: 68dvh; overflow-y: auto; }
     .bell-popover { right: 16px; left: 16px; width: auto; }
     .search-wrap { order: 3; flex: 1 1 100%; max-width: none; }
-    .search-input { padding: 4px 56px 4px 12px; font-size: 12.5px; line-height: 16px; }
+    .search-input { padding: 4px 56px 4px 12px; font-size: 0.78125rem; line-height: 16px; }
     .search-filter-btn { top: 2px; bottom: 2px; }
     .search-popover { max-height: min(66dvh, 520px); }
-    .search-filter-field input, .search-filter-field select { font-size: 12px; }
+    .search-filter-field input, .search-filter-field select { font-size: 0.75rem; }
     .pending-panel { max-height: min(65dvh, 480px); }
     .cal-events { width: min(300px, calc(100vw - 16px)); max-height: min(320px, 55dvh); z-index: 45; }
-    .login-card input, textarea, select { font-size: 16px; }
+    .login-card input, textarea, select { font-size: 1rem; }
     .login-card { padding: 28px 22px; }
     .login-card button { min-height: 44px; }
     #sideMemoTab { display: none !important; }
@@ -1680,29 +1695,29 @@
     background: #fff; box-shadow: 0 10px 28px rgba(0,0,0,.14);
   }
   .settings-popover[hidden] { display: none !important; }
-  .settings-popover > h3 { margin: 2px 6px 9px; font-size: 14px; color: var(--accent-dark); }
+  .settings-popover > h3 { margin: 2px 6px 9px; font-size: 0.875rem; color: var(--accent-dark); }
   .settings-popover .settings-section + .settings-section { border-top: 1px solid var(--accent-border-soft); }
   .settings-popover .settings-row {
     display: flex; align-items: center; justify-content: space-between; gap: 9px; width: 100%;
     height: auto; min-height: 44px; padding: 8px 9px; border: 0; border-radius: 7px;
-    background: #fff; color: #333; font: inherit; font-size: 12.5px; text-align: left;
+    background: #fff; color: #333; font: inherit; font-size: 0.78125rem; text-align: left;
     cursor: pointer; white-space: normal;
   }
   .settings-popover .settings-row:hover,
   .settings-popover .settings-row[aria-expanded="true"] { background: var(--accent-bg-soft); }
   .settings-row-label { font-weight: 600; flex-shrink: 0; }
   .settings-row-value { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
-  .settings-popover .sync-status-text { display: inline; color: #777; font-size: 11px; white-space: nowrap; }
+  .settings-popover .sync-status-text { display: inline; color: #777; font-size: 0.6875rem; white-space: nowrap; }
   .settings-popover .sync-status-dot { flex: 0 0 8px; }
-  .settings-chevron { color: #999; line-height: 1; font-size: 19px; }
+  .settings-chevron { color: #999; line-height: 1; font-size: 1.1875rem; }
   .settings-row[aria-expanded="true"] .settings-chevron { transform: rotate(90deg); }
   .settings-color-preview { display: block; width: 19px; height: 19px; border-radius: 50%; border: 1px solid #0002; background: #7c4dcc; }
-  #settingsIconPreview { font-size: 19px; line-height: 1; }
+  #settingsIconPreview { font-size: 1.1875rem; line-height: 1; }
   #settingsPopover .settings-row.weekend-toggle-btn.on { background: #fff; color: #333; }
   #settingsPopover .settings-row.weekend-toggle-btn.on:hover { background: var(--accent-bg-soft); }
   .settings-popover #weekendToggleState {
     min-width: 36px; text-align: center; padding: 4px 7px; border-radius: 12px;
-    background: #eee; color: #777; font-size: 10px;
+    background: #eee; color: #777; font-size: 0.625rem;
   }
   .settings-popover .weekend-toggle-btn.on #weekendToggleState { background: var(--accent-bg); color: var(--accent-dark); }
   .settings-popover :is(.sync-popover, .theme-popover) {
@@ -1729,8 +1744,8 @@
       inset: 0 0 auto auto;
       width: var(--header-graphic-size); height: var(--header-graphic-size);
     }
-    .topbar .header-graphic-placeholder { font-size: 8.5px; }
-    .topbar .header-graphic-placeholder strong { font-size: 19px; }
+    .topbar .header-graphic-placeholder { font-size: 0.53125rem; }
+    .topbar .header-graphic-placeholder strong { font-size: 1.1875rem; }
     .header-graphic-widget[data-desktop-mode="moving"] .header-graphic-tile.has-image {
       animation: desktopHeaderGraphicTravel var(--header-graphic-leg-duration) linear infinite alternate;
     }
@@ -1805,11 +1820,145 @@
     .topbar .right-block > .bell-btn { margin-left: 0; }
     /* 모바일 업무 삭제 버튼: 글자와 터치 영역을 살짝 확대한다. */
     :is(.task-item, .weekly-item, .cal-event-row, .pending-item) .del-btn {
-      font-size: 16px;
+      font-size: 1rem;
       padding: 0 4px;
     }
     .settings-popover { right: 12px; }
     .settings-popover .settings-row { min-height: 46px; }
+  }
+
+  .font-size-setting { cursor: default !important; }
+  .font-size-setting .settings-row-label { flex-shrink: 0; }
+  .font-size-controls { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .font-size-controls button {
+    font: inherit; font-size: 0.875rem; line-height: 1; display: grid; place-items: center;
+    min-width: max(30px, 1.5rem); min-height: max(30px, 1.5rem);
+    padding: 5px; border: 1px solid var(--accent-border); border-radius: 6px;
+    background: var(--accent-bg-soft); color: var(--accent-dark); cursor: pointer;
+  }
+  .font-size-controls button:disabled { opacity: .35; cursor: default; }
+  #fontSizeValue { min-width: 3.25em; text-align: center; font-variant-numeric: tabular-nums; color: var(--accent-dark); }
+  .font-size-controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* 125–200%: text scales via rem; containers reflow in normal layout, not over their neighbors. */
+  html.text-enlarged :is(.topbar, .panel, .settings-popover, #messageDialog, .pending-panel,
+    .bell-popover, .cal-events, #sideMemoPanel, .week-archive-modal, #repeatDeleteDialog, .login-card) {
+    overflow-wrap: anywhere;
+  }
+  html.text-enlarged #loginGate { min-height: 0; overflow-y: auto; }
+  html.text-enlarged .login-card { flex-shrink: 0; margin-block: auto; }
+  html.text-enlarged .login-pin { min-height: 2.6rem; }
+  html.text-enlarged .topbar { height: auto; min-height: 75px; flex: 0 0 auto; flex-wrap: wrap; }
+  html.text-enlarged .topbar .date-block { flex-shrink: 1; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  html.text-enlarged .topbar .date-block > * { min-width: 0; max-width: 100%; }
+  html.text-enlarged .topbar .right-block { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  html.text-enlarged .topbar :is(.bell-btn, .theme-btn) {
+    width: max(34px, 1.65rem); min-width: max(34px, 1.65rem);
+    height: max(34px, 1.65rem); min-height: max(34px, 1.65rem); padding: 3px;
+  }
+  html.text-enlarged .topbar .sync-status-btn { min-height: max(34px, 1.65rem); padding-block: 5px; }
+  html.text-enlarged .search-field { display: flex; align-items: stretch; gap: 4px; }
+  html.text-enlarged .search-input { flex: 1; min-width: 0; width: auto; padding: 7px 10px; line-height: 1.35; }
+  html.text-enlarged .search-filter-btn { position: static; flex: 0 0 auto; padding: 4px 8px; border: 1px solid var(--accent-border-soft); }
+  html.text-enlarged :is(.nav-btns, .panel-header, .header-graphic-actions, .message-tabs,
+    .settings-popover .settings-row, .reminder-row, .week-archive-header, .side-memo-header,
+    .cal-event-row, .pending-item, .cal-once-fields, .cal-once-fields label) { flex-wrap: wrap; }
+  html.text-enlarged :is(.date-nav button, .mini-cal-header button) { width: auto; height: auto; min-width: 1.45em; min-height: 1.55em; padding: 4px; flex-shrink: 0; }
+  html.text-enlarged .date-nav { min-width: 0; max-width: 100%; }
+  html.text-enlarged .date-nav .cur-label { min-width: 0; white-space: normal; }
+  html.text-enlarged .panel-header > h2 { min-width: 0; max-width: 100%; }
+  html.text-enlarged :is(.add-row, .edit-input-row, .subnote-input-row, .subnote-edit-row, .pending-add-row, .cal-repeat-edit-line) { flex-wrap: wrap; }
+  html.text-enlarged :is(.add-row, .edit-input-row, .subnote-input-row, .subnote-edit-row, .pending-add-row, .cal-repeat-edit-line) :is(input, textarea) {
+    min-width: 0; flex: 1 1 min(100%, 7rem); max-width: 100%; line-height: 1.4;
+  }
+  html.text-enlarged :is(.add-row, .edit-input-row, .subnote-input-row, .subnote-edit-row, .pending-add-row) button { flex: 0 0 auto; max-width: 100%; }
+  html.text-enlarged :is(.txt-row, .weekly-item .top-row, .subnote-row, .memo-header) { flex-wrap: wrap; align-items: flex-start; }
+  html.text-enlarged :is(.task-item .txt, .weekly-item .txt, .subnote-txt, .memo-title, .archive-text) { min-width: 0; flex-basis: min(100%, 6rem); overflow-wrap: anywhere; word-break: break-word; }
+  html.text-enlarged :is(.task-item, .weekly-item, .pending-item) :is(.subnote-add-btn, .edit-btn, .del-btn, .next-week-btn) { white-space: normal; }
+  html.text-enlarged .move-week-wrap { flex-shrink: 0; }
+  html.text-enlarged .memo-toggle-icon { width: auto; }
+  html.text-enlarged .panel-body-split { min-height: 0; overflow-y: auto; }
+  html.text-enlarged .split-main { overflow-y: auto; }
+  html.text-enlarged .split-main > :not(.task-list) { flex-shrink: 0; }
+  html.text-enlarged .task-list { min-height: 80px; }
+  html.text-enlarged .split-note { min-height: 4rem; }
+  html.text-enlarged .split-note textarea { width: 100%; min-height: 2em; }
+  html.text-enlarged .calendar-wrap { min-height: 0; }
+  html.text-enlarged .cal-grid { grid-template-rows: minmax(1.5em, auto); grid-auto-rows: minmax(1.8em, 1fr); grid-template-columns: repeat(7, minmax(0,1fr)); gap: 0 1px; }
+  html.text-enlarged .cal-grid-section { overflow-y: auto; }
+  html.text-enlarged .cal-cell { min-width: 0; }
+  html.text-enlarged .cal-dot { margin-left: 1px; flex-basis: 3px; width: 3px; height: 3px; }
+  html.text-enlarged #calEventForm { width: min(27rem, calc(100vw - 16px)); max-height: min(70dvh, 22rem); }
+  html.text-enlarged :is(#calEventForm, .cal-repeat-edit) .cal-repeat-fields label { flex: 1 1 min(100%, 8rem); min-width: 0; max-width: 100%; }
+  html.text-enlarged :is(#calEventForm, .cal-repeat-edit) .cal-repeat-fields .cal-repeat-time-label { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+  html.text-enlarged :is(#calEventForm, .cal-repeat-edit) :is(.cal-repeat-fields, .cal-once-fields) :is(input, select) {
+    height: auto; min-height: 2em; min-width: 0; max-width: 100%; width: 100%;
+  }
+  html.text-enlarged #calEventForm .cal-once-fields label { flex: 1 1 min(100%, 10rem); }
+  html.text-enlarged #calEventForm .cal-once-fields input { flex: 1 1 min(100%, 9rem); }
+  html.text-enlarged .cal-events .cal-repeat-toggle button { width: max(32px, 1.55rem); min-height: max(34px, 1.55rem); }
+  html.text-enlarged .cal-event-actions { flex-wrap: wrap; max-width: 100%; }
+  html.text-enlarged :is(.search-filter-field select, .search-filter-field input) { height: auto; min-height: 2em; }
+  html.text-enlarged .search-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+  html.text-enlarged .mini-cal-popover:not(.theme-popover) { width: min(15rem, calc(100vw - 24px)); }
+  html.text-enlarged .mini-cal-grid { grid-template-columns: repeat(7, minmax(0,1fr)); }
+  html.text-enlarged .settings-popover { width: min(19rem, calc(100vw - 24px)); }
+  html.text-enlarged .settings-popover .settings-row-label { max-width: 100%; }
+  html.text-enlarged .settings-popover .settings-row-value { flex-wrap: wrap; }
+  html.text-enlarged .settings-popover .sync-status-text { white-space: normal; }
+  html.text-enlarged .font-size-setting { gap: 6px; }
+  html.text-enlarged .settings-popover .icon-swatch-grid { grid-template-columns: repeat(auto-fit, minmax(max(30px, 1.6rem),1fr)); }
+  html.text-enlarged .settings-popover .icon-swatch { width: max(30px, 1.6rem); height: max(30px, 1.6rem); }
+  html.text-enlarged .txt-export-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem),1fr)); }
+  html.text-enlarged .header-graphic-menu { width: min(15rem, calc(100vw - 24px)); max-height: min(60dvh, 18rem); overflow-y: auto; }
+  html.text-enlarged #messageDialog { width: min(18.75rem, calc(100vw - 20px)); }
+  html.text-enlarged #messageDialog .message-preview-row,
+  html.text-enlarged #messageDialog .message-item.unread .message-preview-row {
+    grid-template-columns: minmax(0, 45%) minmax(0, 1fr) .75rem;
+  }
+  html.text-enlarged .message-tabs button { min-width: 0; flex-basis: min(100%, 5rem); }
+  html.text-enlarged #messageInbox { max-height: min(15rem, 50dvh); }
+  html.text-enlarged :is(.pending-panel, .bell-popover) { max-height: min(70dvh, 24rem); overflow-y: auto; }
+  html.text-enlarged .bell-popover { width: min(19rem, calc(100vw - 24px)); }
+  html.text-enlarged :is(.pending-item > span:not(.pending-actions), .archive-text) { min-width: 0; overflow-wrap: anywhere; }
+  html.text-enlarged .pending-actions { flex-wrap: wrap; max-width: 100%; }
+  html.text-enlarged .side-memo-header-actions { flex-wrap: wrap; }
+  html.text-enlarged .memo-body-textarea { min-height: 3rem; }
+  html.text-enlarged .week-archive-modal { overflow: hidden; }
+  html.text-enlarged .week-archive-list { min-height: 0; }
+  html.text-enlarged .archive-row { flex-wrap: wrap; }
+
+  @media (min-width: 769px) {
+    html.text-enlarged .topbar .search-wrap { flex: 0 1 max(250px, 12rem); max-width: min(100%, max(250px, 12rem)); }
+    html.text-enlarged .topbar .header-graphic-widget { --header-graphic-size: max(64px, 3rem); }
+    html.text-enlarged .main-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+      grid-auto-rows: minmax(max(440px, 20rem), 1fr); overflow-y: auto; overflow-x: hidden; min-height: 0;
+    }
+    html.text-enlarged .panel { min-height: 0; }
+    html.text-enlarged #sideMemoPanel { width: min(544px, 95vw); }
+  }
+  @media (max-width: 768px) and (max-height: 400px) {
+    html.text-enlarged #dashboard { overflow-y: auto !important; }
+    html.text-enlarged .main-grid { min-height: 200px !important; flex: 1 0 auto !important; }
+  }
+  @media (max-width: 768px) {
+    html.text-enlarged #dashboard { overflow: hidden; }
+    html.text-enlarged .topbar { grid-template-areas: "date graphic" "actions actions" "search search"; }
+    html.text-enlarged .topbar .right-block { overflow: visible; row-gap: 6px; }
+    html.text-enlarged .topbar .header-graphic-widget { min-height: max(64px, 2.8rem); }
+    html.text-enlarged .main-grid { flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+    html.text-enlarged .panel.mobile-active { flex: 1 0 auto; min-height: max(100%, 23rem); }
+    html.text-enlarged .panel-body-split { flex: 1 1 auto; min-height: 14rem; }
+    html.text-enlarged .split-main { min-height: 8rem; }
+    html.text-enlarged .split-note { max-height: none; min-height: 4rem; }
+    html.text-enlarged .calendar-wrap { display: flex; min-height: 19rem; }
+    html.text-enlarged .cal-grid-section { flex: 65; min-height: 11rem; }
+    html.text-enlarged .cal-week-events { flex: 35; min-height: 5rem; }
+    html.text-enlarged .mobile-nav { flex: 0 0 auto; }
+    html.text-enlarged .mobile-nav button { min-width: 0; padding: 7px 2px; overflow-wrap: anywhere; }
+    html.text-enlarged .bell-popover { position: fixed; right: 12px; left: 12px; width: auto; }
+    html.text-enlarged #sideMemoPanel { width: min(95vw, 544px); }
   }
 </style>
 </head>
@@ -1928,6 +2077,16 @@
         </button>
         <div class="mini-cal-popover theme-popover" id="themePopover">
           <div class="theme-swatch-grid" id="themeSwatchGrid"></div>
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="settings-row font-size-setting">
+          <span class="settings-row-label">글자 크기</span>
+          <div class="font-size-controls" role="group" aria-label="글자 크기 조절">
+            <button type="button" id="fontSizeMinus" aria-label="글자 크기 줄이기">‹</button>
+            <strong id="fontSizeValue" aria-live="polite">100%</strong>
+            <button type="button" id="fontSizePlus" aria-label="글자 크기 키우기">›</button>
+          </div>
         </div>
       </div>
       <div class="settings-section theme-wrap">
@@ -4399,6 +4558,8 @@ function messageIsRetained(message, now = Date.now()) {
 function retainedMessageEntries(now = Date.now()) {
   const map = new Map(messageRecent.map(m => [m.id, m]));
   messageUnread.forEach(m => { if (!map.has(m.id)) map.set(m.id, m); });
+  // Firestore listeners temporarily omit pending writes; keep the opened message visible until acknowledgement.
+  messageSession?.pendingReads?.forEach((m, id) => { if (!map.has(id)) map.set(id, m); });
   return Array.from(map.values()).filter(m => messageIsRetained(m, now))
     .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis());
 }
@@ -4449,7 +4610,7 @@ function setMessageStatus(text = '', error = false) {
   messageStatus.classList.toggle('error', error);
 }
 function updateMessageBadge() {
-  const n = messageUnread.filter(m => messageIsRetained(m)).length;
+  const n = messageUnread.filter(m => messageIsRetained(m) && !messageSession?.pendingReads?.has(m.id)).length;
   messageBadge.hidden = !n;
   messageBadge.textContent = n ? '✉️(' + n + ')' : '';
   messageInboxTab.textContent = n ? '받은 쪽지 (' + n + ')' : '받은 쪽지';
@@ -4613,6 +4774,38 @@ async function deleteReceivedMessage(ctx, messageId) {
     if (currentMessageSession(ctx)) { messageDeletingIds.delete(messageId); updateMessageBadge(); }
   }
 }
+async function markReceivedMessageRead(ctx, m) {
+  if (!currentMessageSession(ctx) || !messageIsRetained(m) || m.readAt || !messageUnread.some(entry => entry.id === m.id)) return;
+  if (!messageReady || !navigator.onLine) { setMessageStatus('인터넷 연결 후 쪽지를 다시 열면 읽음 처리돼요.', true); return; }
+  const pending = ctx.pendingReads || (ctx.pendingReads = new Map());
+  if (pending.has(m.id)) return;
+  pending.set(m.id, m);
+  updateMessageBadge();
+  if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
+  try {
+    await messageInboxRef(ctx).doc(m.id).update({ readAt: firebase.firestore.FieldValue.serverTimestamp() });
+    if (!currentMessageSession(ctx)) return;
+    messageUnread = messageUnread.filter(entry => entry.id !== m.id);
+    // Keep the opened message in the history until the realtime listener acknowledges it.
+    if (messageDialog.open && messageTab === 'inbox' && messageIsRetained(m)) {
+      const existing = messageRecent.find(entry => entry.id === m.id);
+      if (!existing) messageRecent.push({ ...m, readAt: true });
+      else if (!existing.readAt) messageRecent = messageRecent.map(entry => entry.id === m.id ? { ...entry, readAt: true } : entry);
+    }
+    if (messageDialog.open && messageTab === 'inbox') setMessageStatus();
+  } catch (error) {
+    if (currentMessageSession(ctx)) {
+      console.warn('Message read:', error);
+      if (messageDialog.open && messageTab === 'inbox') setMessageStatus('읽음 상태를 변경하지 못했어요. 쪽지를 다시 열어 주세요.', true);
+    }
+  } finally {
+    pending.delete(m.id);
+    if (currentMessageSession(ctx)) {
+      updateMessageBadge();
+      if (messageDialog.open && messageTab === 'inbox') void renderMessageInbox();
+    }
+  }
+}
 async function renderMessageInbox() {
   const ctx = messageSession;
   const serial = ++messageRenderSerial;
@@ -4640,11 +4833,12 @@ async function renderMessageInbox() {
     empty.textContent = messageInboxError || (isDemoUser(currentUser) ? '테스트 계정의 쪽지함은 비어 있어요.' : !messageReady || messageInboxLoading ? '쪽지함 연결 중…' : '받은 쪽지가 없어요.');
     fragment.append(empty);
   }
-  const unreadIds = new Set(messageUnread.map(m => m.id));
+  const unreadIds = new Set(messageUnread.filter(m => !ctx?.pendingReads?.has(m.id)).map(m => m.id));
   entries.forEach((m, i) => {
     const item = document.createElement('article');
     const expanded = messageExpandedId === m.id;
-    item.className = 'message-item' + (!m.readAt && unreadIds.has(m.id) ? ' unread' : '') + (expanded ? ' expanded' : '');
+    const unread = !m.readAt && unreadIds.has(m.id);
+    item.className = 'message-item' + (unread ? ' unread' : '') + (expanded ? ' expanded' : '');
     const row = document.createElement('button');
     row.type = 'button';
     row.className = 'message-preview-row';
@@ -4653,20 +4847,31 @@ async function renderMessageInbox() {
     const name = document.createElement('strong');
     name.className = 'message-preview-sender';
     name.textContent = names[i] || '발신자 확인 불가';
+    const senderGroup = document.createElement('span');
+    senderGroup.className = 'message-preview-sender-group';
+    senderGroup.append(name);
+    if (unread) {
+      const badge = document.createElement('small');
+      badge.className = 'message-new';
+      badge.textContent = 'New';
+      badge.setAttribute('aria-hidden', 'true');
+      senderGroup.append(badge);
+    }
     const snippet = document.createElement('span');
     snippet.className = 'message-preview-text';
     snippet.textContent = typeof m.body === 'string' ? m.body.replace(/\s+/g, ' ').trim() : '';
-    if (!m.readAt && unreadIds.has(m.id)) row.setAttribute('aria-label', '읽지 않은 쪽지 · ' + name.textContent + ' · ' + snippet.textContent);
+    if (unread) row.setAttribute('aria-label', '읽지 않은 쪽지 · ' + name.textContent + ' · ' + snippet.textContent);
     const chevron = document.createElement('span');
     chevron.className = 'message-preview-chevron';
     chevron.setAttribute('aria-hidden', 'true');
     chevron.textContent = expanded ? '⌄' : '›';
-    row.append(name, snippet, chevron);
+    row.append(senderGroup, snippet, chevron);
     row.addEventListener('click', async () => {
       if (!currentMessageSession(ctx) || !messageIsRetained(m)) return;
       const next = messageExpandedId === m.id ? '' : m.id;
       resetMessageInboxExpansion();
       messageExpandedId = next;
+      if (next && unread) void markReceivedMessageRead(ctx, m);
       await renderMessageInbox();
       const opened = Array.from(messageInbox.querySelectorAll('.message-preview-row')).find(el => el.dataset.messageId === m.id);
       if (opened) {
@@ -4687,25 +4892,6 @@ async function renderMessageInbox() {
     detail.append(date, body);
     const actions = document.createElement('div');
     actions.className = 'message-item-actions';
-    if (!m.readAt && unreadIds.has(m.id)) {
-      const read = document.createElement('button');
-      read.type = 'button';
-      read.textContent = '읽음';
-      read.addEventListener('click', async () => {
-        if (!currentMessageSession(ctx) || !navigator.onLine) { setMessageStatus('인터넷 연결 후 다시 시도해 주세요.', true); return; }
-        read.disabled = true;
-        try {
-          await messageInboxRef(ctx).doc(m.id).update({ readAt: firebase.firestore.FieldValue.serverTimestamp() });
-          if (currentMessageSession(ctx)) setMessageStatus();
-        } catch (error) {
-          if (currentMessageSession(ctx)) {
-            setMessageStatus('읽음 상태를 변경하지 못했어요. 이미 다른 기기에서 읽었을 수도 있어요.', true);
-            read.disabled = false;
-          }
-        }
-      });
-      actions.append(read);
-    }
     if (names[i]) {
       const reply = document.createElement('button');
       reply.type = 'button';
@@ -4829,7 +5015,7 @@ function positionMessageDialog() {
   const y = viewport?.offsetTop || 0;
   const right = x + (viewport?.width || window.innerWidth);
   const bottom = y + (viewport?.height || window.innerHeight);
-  const width = Math.min(window.innerWidth <= 768 ? 280 : 300, window.innerWidth - 20);
+  const width = messageDialog.offsetWidth || Math.min(window.innerWidth <= 768 ? 280 : 300, window.innerWidth - 20);
   const left = Math.max(x + 10, Math.min(tile.right - width, right - width - 10));
   const top = Math.max(y + 8, Math.min(tile.bottom + 6, bottom - 108));
   messageDialog.style.setProperty('--message-left', left + 'px');
@@ -5123,6 +5309,7 @@ function switchMobilePanel(panelName) {
   });
   document.querySelectorAll('.label-cal-popover.open').forEach(popover => popover.classList.remove('open'));
   if (panelName !== 'monthly') calEventForm.hidden = true;
+  if (document.documentElement.classList.contains('text-enlarged')) document.querySelector('.main-grid').scrollTop = 0;
 }
 
 document.querySelectorAll('.mobile-nav button').forEach(button => {
@@ -5300,7 +5487,10 @@ function positionSettingsMenu() {
   if (settingsPopover.hidden) return;
   const anchor = settingsBtn.getBoundingClientRect();
   const desktop = desktopToolbarMedia.matches;
-  const top = desktop ? Math.max(anchor.bottom + 7, toolbarElement.getBoundingClientRect().bottom + 4) : anchor.bottom + 7;
+  const preferredTop = desktop ? Math.max(anchor.bottom + 7, toolbarElement.getBoundingClientRect().bottom + 4) : anchor.bottom + 7;
+  const top = document.documentElement.classList.contains('text-enlarged')
+    ? Math.max(8, Math.min(preferredTop, window.innerHeight - Math.min(210, window.innerHeight - 20)))
+    : preferredTop;
   const width = settingsPopover.offsetWidth;
   const right = desktop
     ? window.innerWidth - Math.max(12, Math.min(anchor.left, window.innerWidth - width - 12)) - width
@@ -5309,6 +5499,45 @@ function positionSettingsMenu() {
   settingsPopover.style.right = right + 'px';
   settingsPopover.style.maxHeight = Math.max(90, window.innerHeight - top - 12) + 'px';
 }
+const fontSizeSteps = [100, 125, 150, 175, 200];
+const fontSizeMinus = document.getElementById('fontSizeMinus');
+const fontSizePlus = document.getElementById('fontSizePlus');
+const fontSizeValue = document.getElementById('fontSizeValue');
+let dashboardFontSize = 100;
+function applyDashboardFontSize(size, persist = true) {
+  if (!fontSizeSteps.includes(size)) size = 100;
+  dashboardFontSize = size;
+  const root = document.documentElement;
+  root.style.setProperty('--dashboard-font-scale', String(size / 100));
+  root.classList.toggle('text-enlarged', size > 100);
+  fontSizeValue.textContent = size + '%';
+  fontSizeMinus.disabled = size === fontSizeSteps[0];
+  fontSizePlus.disabled = size === fontSizeSteps[fontSizeSteps.length - 1];
+  if (persist) { try { localStorage.setItem('dashboardFontSize', String(size)); } catch (_) {} }
+  requestAnimationFrame(() => {
+    // Resize existing auto-growing editors without touching their values or notes' saved heights.
+    document.querySelectorAll('.add-row textarea, .edit-input-row textarea, .subnote-input-row textarea, .subnote-edit-row textarea, .cal-repeat-edit-line textarea').forEach(el => {
+      if (el.getClientRects().length) autoGrowTextarea(el);
+    });
+    positionSettingsMenu();
+    positionDesktopToolbarPopups();
+    refreshHeaderGraphicViewport();
+    positionMessageDialog();
+    positionCalPopover();
+  });
+}
+function changeDashboardFontSize(delta) {
+  const index = Math.max(0, Math.min(fontSizeSteps.length - 1, fontSizeSteps.indexOf(dashboardFontSize) + delta));
+  applyDashboardFontSize(fontSizeSteps[index]);
+}
+fontSizeMinus.addEventListener('click', () => changeDashboardFontSize(-1));
+fontSizePlus.addEventListener('click', () => changeDashboardFontSize(1));
+try { dashboardFontSize = Number(localStorage.getItem('dashboardFontSize') || 100); } catch (_) {}
+applyDashboardFontSize(dashboardFontSize, false);
+window.addEventListener('storage', event => {
+  if (event.key === 'dashboardFontSize') applyDashboardFontSize(Number(event.newValue || 100), false);
+});
+
 function toggleSettingsSection(panel, button) {
   const open = !panel.classList.contains('open');
   closeSettingsSections();
@@ -7337,6 +7566,7 @@ document.addEventListener('mousedown', (e) => {
   calEventForm.hidden = true;
 });
 window.addEventListener('resize', positionCalPopover);
+document.querySelector('.main-grid').addEventListener('scroll', () => { if (!calEventForm.hidden) positionCalPopover(); }, { passive: true });
 
 // 먼슬리 일정을 지우면 그 일정에서 만들어진 데일리/위클리 항목도 함께 지운다(sourceMonthlyId로 연결).
 function removeLinkedItemsForMonthlyEvent(eventId) {
@@ -9215,7 +9445,8 @@ function positionDesktopToolbarPopup(popup, button) {
   if (!desktopToolbarMedia.matches || !popup.offsetWidth) return;
   const anchor = button.getBoundingClientRect();
   const left = Math.max(12, Math.min(anchor.left, window.innerWidth - popup.offsetWidth - 12));
-  const top = Math.max(anchor.bottom + 7, toolbarElement.getBoundingClientRect().bottom + 4);
+  const desiredTop = Math.max(anchor.bottom + 7, toolbarElement.getBoundingClientRect().bottom + 4);
+  const top = document.documentElement.classList.contains('text-enlarged') ? Math.max(8, Math.min(desiredTop, window.innerHeight - Math.min(200, window.innerHeight - 20))) : desiredTop;
   popup.style.setProperty('--toolbar-popup-left', `${left}px`);
   popup.style.setProperty('--toolbar-popup-top', `${top}px`);
 }

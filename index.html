@@ -7007,6 +7007,7 @@ function moveWeeklyToWeek(sourceWeekKey, weeklyId, targetWeekKey) {
   // Carry the entire attached note list when moving a weekly task to another week.
   // Preserve the existing carry-over behavior (new task ID, unchecked status, destination order).
   const moved = { id: nextId(), text: w.text, done: false };
+  if (w.important === true) moved.important = true;
   if (Array.isArray(w.subnotes) && w.subnotes.length) moved.subnotes = cloneJson(w.subnotes);
   state.weekly[targetWeekKey].push(withAppendedTaskOrder(state.weekly[targetWeekKey], moved));
 

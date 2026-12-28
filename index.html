@@ -7004,7 +7004,11 @@ function moveWeeklyToWeek(sourceWeekKey, weeklyId, targetWeekKey) {
   const beforeRemoval = currentCloudSnapshot();
 
   state.weekly[targetWeekKey] = state.weekly[targetWeekKey] || [];
-  state.weekly[targetWeekKey].push(withAppendedTaskOrder(state.weekly[targetWeekKey], { id: nextId(), text: w.text, done: false }));
+  // Carry the entire attached note list when moving a weekly task to another week.
+  // Preserve the existing carry-over behavior (new task ID, unchecked status, destination order).
+  const moved = { id: nextId(), text: w.text, done: false };
+  if (Array.isArray(w.subnotes) && w.subnotes.length) moved.subnotes = cloneJson(w.subnotes);
+  state.weekly[targetWeekKey].push(withAppendedTaskOrder(state.weekly[targetWeekKey], moved));
 
   list.splice(idx, 1);
   renderWeekly();

@@ -1852,11 +1852,11 @@
   html.text-enlarged .topbar .date-block { flex-shrink: 1; min-width: 0; max-width: 100%; flex-wrap: wrap; }
   html.text-enlarged .topbar .date-block > * { min-width: 0; max-width: 100%; }
   html.text-enlarged .topbar .right-block { flex-wrap: wrap; min-width: 0; max-width: 100%; }
-  html.text-enlarged .topbar :is(.bell-btn, .theme-btn) {
+  html.text-enlarged .topbar .right-block > :is(.bell-btn, .theme-btn) {
     width: max(34px, 1.65rem); min-width: max(34px, 1.65rem);
     height: max(34px, 1.65rem); min-height: max(34px, 1.65rem); padding: 3px;
   }
-  html.text-enlarged .topbar .sync-status-btn { min-height: max(34px, 1.65rem); padding-block: 5px; }
+  html.text-enlarged .topbar .right-block > .sync-status-btn { min-height: max(34px, 1.65rem); padding-block: 5px; }
   html.text-enlarged .search-field { display: flex; align-items: stretch; gap: 4px; }
   html.text-enlarged .search-input { flex: 1; min-width: 0; width: auto; padding: 7px 10px; line-height: 1.35; }
   html.text-enlarged .search-filter-btn { position: static; flex: 0 0 auto; padding: 4px 8px; border: 1px solid var(--accent-border-soft); }
@@ -1902,8 +1902,8 @@
   html.text-enlarged .search-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
   html.text-enlarged .mini-cal-popover:not(.theme-popover) { width: min(15rem, calc(100vw - 24px)); }
   html.text-enlarged .mini-cal-grid { grid-template-columns: repeat(7, minmax(0,1fr)); }
-  html.text-enlarged .settings-popover { width: min(19rem, calc(100vw - 24px)); }
-  html.text-enlarged .settings-popover .settings-row-label { max-width: 100%; }
+  html.text-enlarged .settings-popover { width: min(max(318px, 15rem), calc(100vw - 24px)); }
+  html.text-enlarged .settings-popover .settings-row-label { max-width: 100%; white-space: normal; }
   html.text-enlarged .settings-popover .settings-row-value { flex-wrap: wrap; }
   html.text-enlarged .settings-popover .sync-status-text { white-space: normal; }
   html.text-enlarged .font-size-setting { gap: 6px; }
@@ -1929,7 +1929,7 @@
   html.text-enlarged .archive-row { flex-wrap: wrap; }
 
   @media (min-width: 769px) {
-    html.text-enlarged .topbar .search-wrap { flex: 0 1 max(250px, 12rem); max-width: min(100%, max(250px, 12rem)); }
+    html.text-enlarged .topbar .search-wrap { flex: 1 1 250px; min-width: min(100%, 220px); max-width: min(100%, max(250px, 12rem)); }
     html.text-enlarged .topbar .header-graphic-widget { --header-graphic-size: max(64px, 3rem); }
     html.text-enlarged .main-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));

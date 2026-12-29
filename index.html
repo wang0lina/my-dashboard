@@ -1316,6 +1316,38 @@
   }
   .next-week-btn:hover { background: var(--accent-bg); }
   .move-week-wrap { position: relative; }
+  /* TEST: 일자 이동 버튼과 달력은 데일리 업무 행에만 적용한다. */
+  .task-item.daily-move-enabled .txt-row { flex-wrap: wrap; align-items: flex-start; }
+  .task-item.daily-move-enabled .txt { flex: 1 1 min(100%, 5.5rem); min-width: 0; overflow-wrap: anywhere; }
+  .daily-move-btn { margin-left: 0; flex: 0 0 auto; white-space: nowrap; max-width: 100%; }
+  #dailyMoveDialog {
+    position: fixed; inset: auto; margin: 0;
+    width: min(280px, calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+    padding: 12px; overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--accent-border-soft); border-radius: 10px;
+    background: #fff; color: #333; box-shadow: 0 8px 24px rgba(0,0,0,.15);
+  }
+  #dailyMoveDialog::backdrop { background: transparent; }
+  #dailyMoveDialog:not([open]) { display: none; }
+  #dailyMoveDialog .daily-move-heading {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; margin-bottom: 9px;
+  }
+  #dailyMoveDialog h3 { margin: 0; font-size: .8125rem; color: var(--accent); overflow-wrap: anywhere; }
+  #dailyMoveDialog .mini-cal-header { justify-content: space-between; gap: 5px; }
+  #dailyMoveDialog .mini-cal-header button { width: auto; min-width: max(28px,1.6em); height: auto; min-height: max(28px,1.6em); }
+  #dailyMoveDialog .mini-cal-grid { grid-template-columns: repeat(7, minmax(0,1fr)); gap: 3px; }
+  #dailyMoveDialog .mini-cal-cell { font: inherit; font-size: .75rem; border: 0; background: transparent; min-width: 0; width: 100%; padding: 2px; }
+  #dailyMoveDialog .mini-cal-cell:hover:not(:disabled) { background: var(--accent-bg); }
+  #dailyMoveDialog .mini-cal-cell:disabled { cursor: default; opacity: .55; }
+  #dailyMoveDialog .mini-cal-cell.selected-date { background: var(--accent); color: #fff; font-weight: 700; }
+  #dailyMoveDialog .mini-cal-cell.sat:not(:disabled) { color: #7fa8e0; }
+  #dailyMoveDialog .mini-cal-cell.sun:not(:disabled) { color: #e08a8a; }
+  html.text-enlarged #dailyMoveDialog { width: min(max(280px, 14rem), calc(100vw - 16px)); }
+  @media (max-width: 768px) {
+    #dailyMoveDialog .mini-cal-header button { min-width: 32px; min-height: 32px; }
+    #dailyMoveDialog .mini-cal-cell { min-height: 28px; }
+  }
   .mini-cal-popover {
     position: absolute;
     top: 28px;
@@ -2322,6 +2354,15 @@
     <div id="weekArchiveList" class="week-archive-list"></div>
   </div>
 </div>
+
+<!-- TEST: 데일리 업무 한 건의 일자 이동 팝오버. task-list의 스크롤 영역 밖에서 띄운다. -->
+<dialog id="dailyMoveDialog" aria-labelledby="dailyMoveTitle">
+  <div class="daily-move-heading">
+    <h3 id="dailyMoveTitle">옮길 날짜 선택</h3>
+    <button type="button" class="side-memo-close" id="dailyMoveClose" aria-label="닫기">×</button>
+  </div>
+  <div id="dailyMoveCalendar"></div>
+</dialog>
 
 <!-- Firebase SDK를 CDN에서 로드 -->
 <script>
@@ -5321,6 +5362,7 @@ function showDemoStatus() {
 }
 
 function enterDashboard(name) {
+  closeDailyMoveDialog();
   closeRepeatDeleteDialog();
   if (!isDemoUser(name)) migrateLegacyUserStorage(name);
   undoStack = [];
@@ -5446,6 +5488,7 @@ switchUserLink.addEventListener('click', async () => {
   // 다른 계정으로 전환한 뒤 이전 계정의 알림이 울리지 않도록 기기 예약만 해제한다.
   clearMobileReminderSchedule(currentUser);
   currentUser = '';
+  closeDailyMoveDialog();
   closeRepeatDeleteDialog();
   resetHeaderGraphic();
   closeSearch();
@@ -6070,7 +6113,7 @@ function withAppendedTaskOrder(items, task) {
 // Move the actual record (same ID, content, notes, status) without cloning it into a duplicate.
 function transferTaskRecord(data, sourceKind, sourceKey, targetKind, targetKey, taskId, restore = null) {
   if (!['daily','weekly'].includes(sourceKind) || !['daily','weekly'].includes(targetKind)
-    || sourceKind === targetKind || !validDateKey(sourceKey) || !validDateKey(targetKey)) return null;
+    || (sourceKind === targetKind && sourceKey === targetKey) || !validDateKey(sourceKey) || !validDateKey(targetKey)) return null;
   const source = data[sourceKind][sourceKey] || [];
   const target = data[targetKind][targetKey] || [];
   const index = source.findIndex(task => task.id === taskId);
@@ -6436,6 +6479,7 @@ function renderDaily() {
 
   const items = state.daily[key] || [];
   const sortedItems = sortedDashboardTasks(items);
+  const canMoveDailyDate = isDemoUser(currentUser); // TEST 계정에서만 먼저 노출
   const groupCounts = taskPriorityGroupCounts(sortedItems);
   dailyList.classList.toggle('task-reorder-enabled', Object.values(groupCounts).some(count => count > 1));
   dailyList.innerHTML = sortedItems.length
@@ -6452,7 +6496,7 @@ function renderDaily() {
             <button class="subnote-edit-save-btn" data-parent="${t.id}" data-subid="${sn.id}">저장</button>
           </div>`).join('');
         return `
-        <div class="task-item ${t.done ? 'done' : ''} ${groupCounts[taskPriorityGroup(t)] > 1 ? 'task-reorderable' : ''}" data-reorder-id="${t.id}" data-reorder-group="${taskPriorityGroup(t)}">
+        <div class="task-item ${t.done ? 'done' : ''} ${groupCounts[taskPriorityGroup(t)] > 1 ? 'task-reorderable' : ''} ${canMoveDailyDate ? 'daily-move-enabled' : ''}" data-reorder-id="${t.id}" data-reorder-group="${taskPriorityGroup(t)}">
           <input type="checkbox" data-id="${t.id}" ${t.done ? 'checked' : ''}>
           <span class="star-btn ${t.important ? 'active' : ''}" data-id="${t.id}" title="중요 업무">★</span>
           <div class="task-item-main">
@@ -6460,6 +6504,7 @@ function renderDaily() {
               <div class="txt" data-id="${t.id}"><span class="txt-body">${escapeHtml(t.text)}</span></div>
               <span class="subnote-add-btn" data-id="${t.id}" title="하위 메모 추가">＋메모</span>
               <span class="edit-btn" data-id="${t.id}" title="수정">✎수정</span>
+              ${canMoveDailyDate ? `<button type="button" class="next-week-btn daily-move-btn" data-id="${t.id}" aria-haspopup="dialog" aria-controls="dailyMoveDialog">옮기기</button>` : ''}
               <span class="del-btn" data-id="${t.id}">×</span>
             </div>
             <div class="edit-input-row" data-id="${t.id}" style="display:none">
@@ -6495,6 +6540,12 @@ function renderDaily() {
       state.daily[key] = state.daily[key].filter(t => t.id !== el.dataset.id);
       renderDaily();
       scheduleSave(beforeRemoval);
+    });
+  });
+  dailyList.querySelectorAll('.daily-move-btn').forEach(button => {
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      openDailyMoveDialog(key, button.dataset.id, button);
     });
   });
   dailyList.querySelectorAll('.edit-btn').forEach(el => {
@@ -6597,6 +6648,115 @@ function renderDaily() {
   if (isToday && document.getElementById('dashboard').style.display !== 'none') renderReminderPopover();
   renderDailyNote();
 }
+
+// ---------------- TEST용 데일리 날짜 옮기기 ----------------
+const dailyMoveDialog = document.getElementById('dailyMoveDialog');
+const dailyMoveCalendar = document.getElementById('dailyMoveCalendar');
+const dailyMoveClose = document.getElementById('dailyMoveClose');
+let dailyMoveContext = null;
+
+function closeDailyMoveDialog() {
+  dailyMoveContext = null;
+  if (dailyMoveDialog.open) dailyMoveDialog.close();
+}
+
+function positionDailyMoveDialog() {
+  if (!dailyMoveDialog.open || !dailyMoveContext) return;
+  const viewport = window.visualViewport;
+  const leftEdge = viewport?.offsetLeft || 0;
+  const topEdge = viewport?.offsetTop || 0;
+  const rightEdge = leftEdge + (viewport?.width || window.innerWidth);
+  const bottomEdge = topEdge + (viewport?.height || window.innerHeight);
+  const margin = 8;
+  const anchor = dailyMoveContext.anchor?.getBoundingClientRect();
+  const width = dailyMoveDialog.offsetWidth;
+  dailyMoveDialog.style.maxHeight = Math.max(60, bottomEdge - topEdge - 2 * margin) + 'px';
+  const height = dailyMoveDialog.offsetHeight;
+  const desiredLeft = anchor ? anchor.right - width : leftEdge + (rightEdge - leftEdge - width) / 2;
+  let top = anchor ? anchor.bottom + 5 : topEdge + (bottomEdge - topEdge - height) / 2;
+  if (anchor && top + height > bottomEdge - margin && anchor.top - height - 5 >= topEdge + margin) top = anchor.top - height - 5;
+  dailyMoveDialog.style.left = Math.max(leftEdge + margin, Math.min(desiredLeft, rightEdge - width - margin)) + 'px';
+  dailyMoveDialog.style.top = Math.max(topEdge + margin, Math.min(top, bottomEdge - height - margin)) + 'px';
+}
+
+function renderDailyMoveCalendar() {
+  const ctx = dailyMoveContext;
+  if (!ctx || ctx.user !== currentUser || !isDemoUser(currentUser)) return;
+  const month = ctx.month;
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const offset = (first.getDay() + 6) % 7;
+  const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  let html = `<div class="mini-cal-header">
+    <button type="button" class="mini-cal-prev" aria-label="이전 달">◀</button>
+    <span>${month.getFullYear()}.${pad(month.getMonth()+1)}</span>
+    <button type="button" class="mini-cal-next" aria-label="다음 달">▶</button>
+  </div><div class="mini-cal-grid">`;
+  html += DOW_MON.map(day => `<div class="mini-cal-dow">${day}</div>`).join('');
+  for (let i = 0; i < offset; i++) html += '<div class="mini-cal-cell empty"></div>';
+  for (let day = 1; day <= count; day++) {
+    const date = new Date(month.getFullYear(), month.getMonth(), day);
+    const key = fmt(date);
+    const same = key === ctx.sourceKey;
+    const disabled = same || (!includeWeekends && isWeekendDate(date));
+    const dowClass = date.getDay() === 6 ? 'sat' : date.getDay() === 0 ? 'sun' : '';
+    html += `<button type="button" class="mini-cal-cell ${dowClass} ${same ? 'selected-date' : ''}" data-date="${key}" aria-label="${formatDisplayDate(date)}" ${disabled ? 'disabled' : ''}>${day}</button>`;
+  }
+  html += '</div>';
+  dailyMoveCalendar.innerHTML = html;
+  for (const [selector, step] of [['.mini-cal-prev', -1], ['.mini-cal-next', 1]]) {
+    dailyMoveCalendar.querySelector(selector).addEventListener('click', () => {
+      if (dailyMoveContext !== ctx || ctx.user !== currentUser) return;
+      ctx.month = new Date(month.getFullYear(), month.getMonth() + step, 1);
+      renderDailyMoveCalendar();
+    });
+  }
+  dailyMoveCalendar.querySelectorAll('button[data-date]:not(:disabled)').forEach(cell => {
+    cell.addEventListener('click', () => {
+      if (dailyMoveContext !== ctx || ctx.user !== currentUser) return;
+      moveDailyToDate(ctx.sourceKey, ctx.taskId, cell.dataset.date);
+    });
+  });
+  positionDailyMoveDialog();
+}
+
+function openDailyMoveDialog(sourceKey, taskId, anchor) {
+  if (!isDemoUser(currentUser) || !validDateKey(sourceKey) || !(state.daily[sourceKey] || []).some(t => t.id === taskId)) return;
+  if (dailyMoveDialog.open) closeDailyMoveDialog();
+  document.querySelectorAll('.mini-cal-popover.open').forEach(p => p.classList.remove('open'));
+  const source = new Date(sourceKey + 'T00:00:00');
+  dailyMoveContext = { user: currentUser, sourceKey, taskId, anchor, month: new Date(source.getFullYear(), source.getMonth(), 1) };
+  renderDailyMoveCalendar();
+  dailyMoveDialog.showModal();
+  positionDailyMoveDialog();
+}
+
+function moveDailyToDate(sourceKey, taskId, targetKey) {
+  // Real users cannot invoke the preview, including through a stale dialog.
+  if (!isDemoUser(currentUser) || !validDateKey(sourceKey) || !validDateKey(targetKey) || sourceKey === targetKey) return false;
+  if (!includeWeekends && isWeekendDate(new Date(targetKey + 'T00:00:00'))) return false;
+  const beforeRemoval = currentCloudSnapshot();
+  // Use the existing atomic task-transfer path, preserving ID, completion, importance, category and all attached notes.
+  const transfer = transferTaskRecord(state, 'daily', sourceKey, 'daily', targetKey, taskId);
+  if (!transfer) return false;
+  undoStack.push(JSON.stringify({ taskTransfer: transfer }));
+  if (undoStack.length > 20) undoStack.shift();
+  closeDailyMoveDialog();
+  renderDaily();
+  if (bellPopover.classList.contains('open')) renderReminderPopover();
+  scheduleSave(beforeRemoval);
+  return true;
+}
+
+dailyMoveClose.addEventListener('click', closeDailyMoveDialog);
+dailyMoveDialog.addEventListener('cancel', event => { event.preventDefault(); closeDailyMoveDialog(); });
+dailyMoveDialog.addEventListener('click', event => {
+  if (event.target === dailyMoveDialog) {
+    const r = dailyMoveDialog.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeDailyMoveDialog();
+  }
+});
+window.addEventListener('resize', positionDailyMoveDialog);
+window.visualViewport?.addEventListener('resize', positionDailyMoveDialog);
 
 function saveDailyEdit(dateKey, taskId) {
   const row = dailyList.querySelector(`.edit-input-row[data-id="${taskId}"]`);
@@ -9406,7 +9566,7 @@ function cancelAddRow(input, row) {
 // 항목 수정창(edit-input, pending-edit-input)에서 누른 Esc는 "수정 취소"만 하고 팝업은 유지한다.
 // (수정 취소 때 입력창이 다시 그려져도 e.target은 남아 있어서 document.activeElement 대신 e.target으로 판정한다)
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || e.isComposing || repeatDeleteDialog.open) return;
+  if (e.key !== 'Escape' || e.isComposing || repeatDeleteDialog.open || dailyMoveDialog.open) return;
   if (e.target.closest && e.target.closest('.edit-input, .pending-edit-input, .subnote-input, .subnote-edit-input')) return;
 
   document.querySelectorAll('.mini-cal-popover.open').forEach(p => p.classList.remove('open'));

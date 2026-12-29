@@ -6479,7 +6479,7 @@ function renderDaily() {
 
   const items = state.daily[key] || [];
   const sortedItems = sortedDashboardTasks(items);
-  const canMoveDailyDate = isDemoUser(currentUser); // TEST 계정에서만 먼저 노출
+  const canMoveDailyDate = Boolean(currentUser); // 모든 로그인 계정에서 사용
   const groupCounts = taskPriorityGroupCounts(sortedItems);
   dailyList.classList.toggle('task-reorder-enabled', Object.values(groupCounts).some(count => count > 1));
   dailyList.innerHTML = sortedItems.length
@@ -6649,7 +6649,7 @@ function renderDaily() {
   renderDailyNote();
 }
 
-// ---------------- TEST용 데일리 날짜 옮기기 ----------------
+// ---------------- 데일리 날짜 옮기기 ----------------
 const dailyMoveDialog = document.getElementById('dailyMoveDialog');
 const dailyMoveCalendar = document.getElementById('dailyMoveCalendar');
 const dailyMoveClose = document.getElementById('dailyMoveClose');
@@ -6681,7 +6681,7 @@ function positionDailyMoveDialog() {
 
 function renderDailyMoveCalendar() {
   const ctx = dailyMoveContext;
-  if (!ctx || ctx.user !== currentUser || !isDemoUser(currentUser)) return;
+  if (!ctx || !currentUser || ctx.user !== currentUser) return;
   const month = ctx.month;
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
   const offset = (first.getDay() + 6) % 7;
@@ -6720,7 +6720,7 @@ function renderDailyMoveCalendar() {
 }
 
 function openDailyMoveDialog(sourceKey, taskId, anchor) {
-  if (!isDemoUser(currentUser) || !validDateKey(sourceKey) || !(state.daily[sourceKey] || []).some(t => t.id === taskId)) return;
+  if (!currentUser || !validDateKey(sourceKey) || !(state.daily[sourceKey] || []).some(t => t.id === taskId)) return;
   if (dailyMoveDialog.open) closeDailyMoveDialog();
   document.querySelectorAll('.mini-cal-popover.open').forEach(p => p.classList.remove('open'));
   const source = new Date(sourceKey + 'T00:00:00');
@@ -6731,8 +6731,8 @@ function openDailyMoveDialog(sourceKey, taskId, anchor) {
 }
 
 function moveDailyToDate(sourceKey, taskId, targetKey) {
-  // Real users cannot invoke the preview, including through a stale dialog.
-  if (!isDemoUser(currentUser) || !validDateKey(sourceKey) || !validDateKey(targetKey) || sourceKey === targetKey) return false;
+  // Only logged-in users can move their own tasks.
+  if (!currentUser || !validDateKey(sourceKey) || !validDateKey(targetKey) || sourceKey === targetKey) return false;
   if (!includeWeekends && isWeekendDate(new Date(targetKey + 'T00:00:00'))) return false;
   const beforeRemoval = currentCloudSnapshot();
   // Use the existing atomic task-transfer path, preserving ID, completion, importance, category and all attached notes.

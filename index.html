@@ -1971,7 +1971,26 @@
     }
     html.text-enlarged .panel { min-height: 0; overflow-y: auto; overflow-x: hidden; }
     html.text-enlarged .panel-header { flex-shrink: 0; }
-    html.text-enlarged .panel-body-split, html.text-enlarged .calendar-wrap { min-height: min(12rem, 38vh); }
+    html.text-enlarged .calendar-wrap { min-height: min(12rem, 38vh); }
+    /* Keep the task editor and Note within their original panel. A saved desktop
+       divider height may be larger than the space remaining after font scaling. */
+    html.text-enlarged :is(.panel-daily, .panel-weekly) .panel-body-split {
+      min-height: 0; overflow: hidden;
+    }
+    html.text-enlarged :is(.panel-daily, .panel-weekly) .split-main {
+      flex-shrink: 1 !important;
+      min-height: min(9rem, max(0px, calc(65% - 8px)));
+      overflow-y: auto; overflow-x: hidden;
+    }
+    html.text-enlarged :is(.panel-daily, .panel-weekly) .task-list {
+      flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden;
+    }
+    html.text-enlarged :is(.panel-daily, .panel-weekly) .split-note {
+      min-height: min(4rem, max(0px, calc(35% - 8px))); overflow: hidden;
+    }
+    html.text-enlarged :is(.panel-daily, .panel-weekly) .split-note h3 { flex-shrink: 0; }
+    html.text-enlarged :is(.panel-daily, .panel-weekly) .split-note textarea { min-height: 0; }
+    html.text-enlarged .panel-daily .cal-linked-events { max-height: 35%; overflow-y: auto; }
     html.text-enlarged #sideMemoPanel { width: min(544px, 95vw); }
   }
   @media (max-width: 768px) and (max-height: 400px) {

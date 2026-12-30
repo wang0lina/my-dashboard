@@ -2519,6 +2519,10 @@ function migrateLegacyUserStorage(userName) {
 
 const DOW_MON = ['월','화','수','목','금','토','일'];
 const DOW_WORK = ['월','화','수','목','금'];
+const DOW_SUN = ['일','월','화','수','목','금','토'];
+// Calendar display order only; stored Weekly/Note week keys still start on Monday.
+function calendarWeekdayLabels() { return isDemoUser(currentUser) ? DOW_SUN : DOW_MON; }
+function calendarStartOffset(date) { return isDemoUser(currentUser) ? date.getDay() : (date.getDay() + 6) % 7; }
 
 function pad(n) { return String(n).padStart(2, '0'); }
 function fmt(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
@@ -6707,14 +6711,14 @@ function renderDailyMoveCalendar() {
   if (!ctx || !currentUser || ctx.user !== currentUser) return;
   const month = ctx.month;
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
-  const offset = (first.getDay() + 6) % 7;
+  const offset = calendarStartOffset(first);
   const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   let html = `<div class="mini-cal-header">
     <button type="button" class="mini-cal-prev" aria-label="이전 달">◀</button>
     <span>${month.getFullYear()}.${pad(month.getMonth()+1)}</span>
     <button type="button" class="mini-cal-next" aria-label="다음 달">▶</button>
   </div><div class="mini-cal-grid">`;
-  html += DOW_MON.map(day => `<div class="mini-cal-dow">${day}</div>`).join('');
+  html += calendarWeekdayLabels().map(day => `<div class="mini-cal-dow">${day}</div>`).join('');
   for (let i = 0; i < offset; i++) html += '<div class="mini-cal-cell empty"></div>';
   for (let day = 1; day <= count; day++) {
     const date = new Date(month.getFullYear(), month.getMonth(), day);
@@ -7087,7 +7091,7 @@ function openMiniCal(weeklyId, sourceWeekKey) {
 
 function renderMiniCal(pop) {
   const firstOfMonth = new Date(miniCalMonth.getFullYear(), miniCalMonth.getMonth(), 1);
-  const startOffset = (firstOfMonth.getDay() + 6) % 7;
+  const startOffset = calendarStartOffset(firstOfMonth);
   const daysInMonth = new Date(miniCalMonth.getFullYear(), miniCalMonth.getMonth() + 1, 0).getDate();
   const targetMonday = getMonday(new Date(miniCalMonth.getFullYear(), miniCalMonth.getMonth(), 1));
 
@@ -7096,7 +7100,7 @@ function renderMiniCal(pop) {
     <span>${miniCalMonth.getFullYear()}.${pad(miniCalMonth.getMonth()+1)}</span>
     <button class="mini-cal-next">▶</button>
   </div><div class="mini-cal-grid">`;
-  html += DOW_WORK.concat(['토','일']).map(d => `<div class="mini-cal-dow">${d}</div>`).join('');
+  html += calendarWeekdayLabels().map(d => `<div class="mini-cal-dow">${d}</div>`).join('');
   for (let i = 0; i < startOffset; i++) html += '<div class="mini-cal-cell empty"></div>';
   for (let day = 1; day <= daysInMonth; day++) {
     const d = new Date(miniCalMonth.getFullYear(), miniCalMonth.getMonth(), day);
@@ -7343,7 +7347,7 @@ function setupLabelMiniCal(wrapId, popId, baseDateFn, onPick, isDateDisabled = (
 
   function render() {
     const firstOfMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth(), 1);
-    const startOffset = (firstOfMonth.getDay() + 6) % 7;
+    const startOffset = calendarStartOffset(firstOfMonth);
     const daysInMonth = new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 0).getDate();
 
     let html = `<div class="mini-cal-header">
@@ -7351,7 +7355,7 @@ function setupLabelMiniCal(wrapId, popId, baseDateFn, onPick, isDateDisabled = (
       <span>${viewMonth.getFullYear()}.${pad(viewMonth.getMonth()+1)}</span>
       <button class="mini-cal-next">▶</button>
     </div><div class="mini-cal-grid">`;
-    html += DOW_MON.map(d => `<div class="mini-cal-dow">${d}</div>`).join('');
+    html += calendarWeekdayLabels().map(d => `<div class="mini-cal-dow">${d}</div>`).join('');
     for (let i = 0; i < startOffset; i++) html += '<div class="mini-cal-cell empty"></div>';
     for (let day = 1; day <= daysInMonth; day++) {
       const d = new Date(viewMonth.getFullYear(), viewMonth.getMonth(), day);
@@ -7601,7 +7605,7 @@ function monthlyRepeatFieldsHtml(repeat, anchorKey) {
   return `<label>주기<select class="cal-repeat-frequency">${repeatOptions([['daily','매일'],['weekly','매주'],['monthly','매월'],['yearly','매년']],r.frequency)}</select></label>
     <label class="cal-repeat-detail cal-repeat-month-mode">방식<select class="cal-repeat-month-mode-value">${repeatOptions([['day','날짜 기준'],['weekday','요일 기준']],monthMode)}</select></label>
     <label class="cal-repeat-detail cal-repeat-ordinal">몇 번째<select class="cal-repeat-ordinal-value">${repeatOptions(MONTHLY_REPEAT_ORDINALS,ordinal)}</select></label>
-    <label class="cal-repeat-detail cal-repeat-weekday">요일<select class="cal-repeat-weekday-value">${repeatOptions([1,2,3,4,5,6,0].map(v=>[v,MONTHLY_REPEAT_WEEKDAYS[v]+'요일']),weekday)}</select></label>
+    <label class="cal-repeat-detail cal-repeat-weekday">요일<select class="cal-repeat-weekday-value">${repeatOptions((isDemoUser(currentUser) ? [0,1,2,3,4,5,6] : [1,2,3,4,5,6,0]).map(v=>[v,MONTHLY_REPEAT_WEEKDAYS[v]+'요일']),weekday)}</select></label>
     <label class="cal-repeat-month">월<select class="cal-repeat-month-value">${repeatOptions(Array.from({length:12},(_,i)=>[i+1,(i+1)+'월']),month)}</select></label>
     <label class="cal-repeat-detail cal-repeat-day">날짜<select class="cal-repeat-day-value">${repeatOptions(Array.from({length:31},(_,i)=>[i+1,(i+1)+'일']),day)}</select></label>
     <label class="cal-repeat-time-label">시간 (선택)<input type="time" class="cal-repeat-time" value="${escapeHtml(r.time || '')}"></label>`;
@@ -7681,11 +7685,11 @@ function renderCalendar() {
   monthLabel.textContent = `${monthCursor.getFullYear()}년 ${monthCursor.getMonth()+1}월`;
 
   const firstOfMonth = new Date(monthCursor.getFullYear(), monthCursor.getMonth(), 1);
-  const startOffset = (firstOfMonth.getDay() + 6) % 7; // 월요일 시작
+  const startOffset = calendarStartOffset(firstOfMonth);
   const daysInMonth = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 0).getDate();
 
   const recurring = monthlyRecurringEntries(state.monthly);
-  let html = DOW_MON.map(d => `<div class="cal-dow">${d}</div>`).join('');
+  let html = calendarWeekdayLabels().map(d => `<div class="cal-dow">${d}</div>`).join('');
   for (let i = 0; i < startOffset; i++) html += '<div class="cal-cell empty"></div>';
 
   for (let day = 1; day <= daysInMonth; day++) {

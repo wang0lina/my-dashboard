@@ -2521,8 +2521,8 @@ const DOW_MON = ['월','화','수','목','금','토','일'];
 const DOW_WORK = ['월','화','수','목','금'];
 const DOW_SUN = ['일','월','화','수','목','금','토'];
 // Calendar display order only; stored Weekly/Note week keys still start on Monday.
-function calendarWeekdayLabels() { return isDemoUser(currentUser) ? DOW_SUN : DOW_MON; }
-function calendarStartOffset(date) { return isDemoUser(currentUser) ? date.getDay() : (date.getDay() + 6) % 7; }
+function calendarWeekdayLabels() { return DOW_SUN; }
+function calendarStartOffset(date) { return date.getDay(); }
 
 function pad(n) { return String(n).padStart(2, '0'); }
 function fmt(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
@@ -7605,7 +7605,7 @@ function monthlyRepeatFieldsHtml(repeat, anchorKey) {
   return `<label>주기<select class="cal-repeat-frequency">${repeatOptions([['daily','매일'],['weekly','매주'],['monthly','매월'],['yearly','매년']],r.frequency)}</select></label>
     <label class="cal-repeat-detail cal-repeat-month-mode">방식<select class="cal-repeat-month-mode-value">${repeatOptions([['day','날짜 기준'],['weekday','요일 기준']],monthMode)}</select></label>
     <label class="cal-repeat-detail cal-repeat-ordinal">몇 번째<select class="cal-repeat-ordinal-value">${repeatOptions(MONTHLY_REPEAT_ORDINALS,ordinal)}</select></label>
-    <label class="cal-repeat-detail cal-repeat-weekday">요일<select class="cal-repeat-weekday-value">${repeatOptions((isDemoUser(currentUser) ? [0,1,2,3,4,5,6] : [1,2,3,4,5,6,0]).map(v=>[v,MONTHLY_REPEAT_WEEKDAYS[v]+'요일']),weekday)}</select></label>
+    <label class="cal-repeat-detail cal-repeat-weekday">요일<select class="cal-repeat-weekday-value">${repeatOptions([0,1,2,3,4,5,6].map(v=>[v,MONTHLY_REPEAT_WEEKDAYS[v]+'요일']),weekday)}</select></label>
     <label class="cal-repeat-month">월<select class="cal-repeat-month-value">${repeatOptions(Array.from({length:12},(_,i)=>[i+1,(i+1)+'월']),month)}</select></label>
     <label class="cal-repeat-detail cal-repeat-day">날짜<select class="cal-repeat-day-value">${repeatOptions(Array.from({length:31},(_,i)=>[i+1,(i+1)+'일']),day)}</select></label>
     <label class="cal-repeat-time-label">시간 (선택)<input type="time" class="cal-repeat-time" value="${escapeHtml(r.time || '')}"></label>`;

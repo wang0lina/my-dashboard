@@ -2033,18 +2033,21 @@
   .header-graphic-widget.message-unread .header-message-badge {
     --unread-bubble-fill: var(--week-event-second, var(--accent-bg));
     position: relative; inset: auto; flex: 0 0 auto; min-width: max-content; max-width: 100%;
-    display: inline-flex; align-items: center; justify-content: center;
-    height: 54%; min-height: 1.9rem; padding: 0 .68rem;
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: .10rem; height: 54%; min-height: 2.2rem; padding: 2px .68rem;
     border: 0; border-radius: 47% 53% 45% 49% / 49% 45% 55% 51%;
     white-space: nowrap; overflow-wrap: normal; line-height: 1.1;
     background: var(--unread-bubble-fill); color: var(--accent-dark); box-shadow: none;
   }
   .header-graphic-widget.message-unread .header-message-badge::before {
-    content: ''; position: absolute; left: -5px; bottom: 15%; width: 12px; height: 11px;
+    content: ''; position: absolute; left: -7px; top: 50%; width: 15px; height: 14px;
     background: var(--unread-bubble-fill); border: 0;
-    border-radius: 85% 10% 92% 16%; transform: skewY(-22deg) rotate(5deg);
+    clip-path: polygon(0 50%, 100% 0, 100% 100%); transform: translateY(-50%);
     pointer-events: none;
   }
+  .header-message-new { font-size: .6875rem; line-height: 1; }
+  .header-message-count-row { display: inline-flex; align-items: center; justify-content: center; gap: .16rem; font-size: .6875rem; line-height: 1; }
+  .header-message-envelope { display: block; width: 1.15rem; height: .86rem; flex: 0 0 auto; }
   .header-graphic-widget.message-unread::before { display: none !important; }
   .header-graphic-widget.message-unread .header-graphic-menu {
     position: fixed; right: auto; left: var(--header-graphic-menu-left, 12px);
@@ -2217,7 +2220,17 @@
     <div class="header-graphic-widget" id="headerGraphicWidget">
       <button type="button" class="header-graphic-tile" id="headerGraphicTile" aria-label="쪽지 · 이미지 설정: 우클릭 또는 길게 누르기" aria-expanded="false" aria-controls="messageDialog headerGraphicMenu">
         <span class="header-graphic-placeholder" id="headerGraphicPlaceholder"><strong>✉️</strong><span>쪽지</span></span>
-        <img id="headerGraphicPreview" alt="" hidden><img id="headerMessageGraphic" alt="" hidden><span id="headerMessageBadge" class="header-message-badge" hidden></span>
+        <img id="headerGraphicPreview" alt="" hidden><img id="headerMessageGraphic" alt="" hidden><span id="headerMessageBadge" class="header-message-badge" hidden>
+          <span class="header-message-new">new</span>
+          <span class="header-message-count-row">
+            <svg class="header-message-envelope" viewBox="0 0 24 18" aria-hidden="true" focusable="false">
+              <rect x="1.2" y="1.2" width="21.6" height="15.6" rx="2" fill="#fffdf5" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M2 15.7 9.2 9.4M22 15.7l-7.2-6.3" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/>
+              <path d="M2.1 2.3 12 10l9.9-7.7" fill="#fffdf5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span id="headerMessageUnreadCount"></span>
+          </span>
+        </span>
       </button>
       <div class="header-graphic-menu" id="headerGraphicMenu" hidden>
         <h3>상단 이미지</h3>
@@ -4642,6 +4655,7 @@ function toggleHeaderGraphicMenu() {
 // ---------------- 쪽지: 개인 업무 동기화와 독립적인 수신함 ----------------
 const messageDialog = document.getElementById('messageDialog');
 const messageBadge = document.getElementById('headerMessageBadge');
+const headerMessageUnreadCount = document.getElementById('headerMessageUnreadCount');
 const headerMessageGraphic = document.getElementById('headerMessageGraphic');
 let unreadGraphicSourcePromise = null;
 function loadUnreadGraphic() {
@@ -4782,7 +4796,7 @@ function setMessageStatus(text = '', error = false) {
 function updateMessageBadge() {
   const n = messageUnread.filter(m => messageIsRetained(m) && !messageSession?.pendingReads?.has(m.id)).length;
   messageBadge.hidden = !n;
-  messageBadge.textContent = n ? '✉️ new !' : '';
+  headerMessageUnreadCount.textContent = n ? '(' + n + ')' : '';
   updateUnreadHeaderGraphic(n > 0);
   messageInboxTab.textContent = n ? '받은 쪽지 (' + n + ')' : '받은 쪽지';
   headerGraphicTile.setAttribute('aria-label', '쪽지' + (n ? ', 안 읽은 쪽지 ' + n + '개' : '') + ' · 이미지 설정: 우클릭 또는 길게 누르기');

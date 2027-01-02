@@ -2015,6 +2015,56 @@
     html.text-enlarged .bell-popover { position: fixed; right: 12px; left: 12px; width: auto; }
     html.text-enlarged #sideMemoPanel { width: min(95vw, 544px); }
   }
+  /* Unread messages temporarily override the header graphic, without changing its saved image/mode. */
+  .topbar .header-graphic-widget.message-unread .header-graphic-tile {
+    display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
+    gap: 6px; padding: 0; border: 0; background: transparent; animation: none !important;
+  }
+  .header-graphic-widget.message-unread:has(#headerMessageGraphic[src]) :is(#headerGraphicPreview, #headerGraphicPlaceholder),
+  .header-graphic-widget.message-unread #headerMessageGraphic:not([src]) { display: none !important; }
+  .header-graphic-widget.message-unread:not(:has(#headerMessageGraphic[src])) :is(#headerGraphicPreview, #headerGraphicPlaceholder) {
+    flex: 0 1 72px; width: 72px; min-width: 35px; animation: none !important; transform: none !important;
+  }
+  .header-graphic-widget.message-unread #headerMessageGraphic {
+    flex: 0 1 72px; width: 72px; min-width: 35px; max-width: 100%; height: 100%;
+    object-fit: contain; animation: none !important; transform: none !important;
+  }
+  .header-graphic-widget.message-unread .header-message-badge {
+    position: relative; inset: auto; flex: 0 1 auto; min-width: 0; max-width: 100%;
+    padding: 4px 7px; border-radius: 9px; white-space: normal; overflow-wrap: anywhere;
+    background: #fff; color: var(--accent-dark); box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  }
+  .header-graphic-widget.message-unread .header-message-badge::before {
+    content: ''; position: absolute; left: -5px; top: 50%; width: 7px; height: 7px;
+    background: #fff; border-left: 1px solid var(--accent-border); border-bottom: 1px solid var(--accent-border);
+    transform: translateY(-50%) rotate(45deg);
+  }
+  .header-graphic-widget.message-unread::before { display: none !important; }
+  .header-graphic-widget.message-unread .header-graphic-menu {
+    position: fixed; right: auto; left: var(--header-graphic-menu-left, 12px);
+    top: var(--header-graphic-menu-top, 130px);
+  }
+  @media (min-width: 769px) {
+    .topbar:has(.header-graphic-widget.message-unread) { height: auto; min-height: 75px; flex: 0 0 auto; flex-wrap: wrap; padding-block: 5px; }
+    .topbar .header-graphic-widget.message-unread { min-width: min(100%, calc(var(--header-graphic-size) + 5.5rem)); }
+    .topbar .header-graphic-widget.message-unread .header-graphic-tile {
+      inset: 0 auto auto 0; width: min(100%, calc(var(--header-graphic-size) + 6rem)); height: 100%;
+    }
+    .header-graphic-widget.message-unread #headerMessageGraphic { flex-basis: var(--header-graphic-size); width: var(--header-graphic-size); }
+  }
+  @media (max-width: 768px) {
+    .topbar:has(.header-graphic-widget.message-unread) {
+      grid-template-columns: minmax(0, 1fr) clamp(120px, 35vw, 155px);
+    }
+    .topbar .header-graphic-widget.message-unread { min-height: 64px; }
+    .topbar .header-graphic-widget.message-unread .header-graphic-tile {
+      inset: 0 auto auto 0; width: min(calc(100% + var(--mobile-graphic-travel, 0px)), max(156px, 10rem));
+      height: 100%; transform: translateX(calc(0px - var(--mobile-graphic-travel, 0px)));
+    }
+    @media (max-width: 365px) {
+      .topbar:has(.header-graphic-widget.message-unread) { grid-template-areas: "date graphic" "actions actions" "search search"; }
+    }
+  }
 </style>
 </head>
 <body>
@@ -2157,7 +2207,7 @@
     <div class="header-graphic-widget" id="headerGraphicWidget">
       <button type="button" class="header-graphic-tile" id="headerGraphicTile" aria-label="쪽지 · 이미지 설정: 우클릭 또는 길게 누르기" aria-expanded="false" aria-controls="messageDialog headerGraphicMenu">
         <span class="header-graphic-placeholder" id="headerGraphicPlaceholder"><strong>✉️</strong><span>쪽지</span></span>
-        <img id="headerGraphicPreview" alt="" hidden><span id="headerMessageBadge" class="header-message-badge" hidden></span>
+        <img id="headerGraphicPreview" alt="" hidden><img id="headerMessageGraphic" alt="" hidden><span id="headerMessageBadge" class="header-message-badge" hidden></span>
       </button>
       <div class="header-graphic-menu" id="headerGraphicMenu" hidden>
         <h3>상단 이미지</h3>
@@ -4270,7 +4320,7 @@ function updateMobileHeaderGraphicTravel() {
   }
 }
 function positionHeaderGraphicMenu() {
-  if (headerGraphicMenu.hidden || (!isDesktopHeaderGraphic() && currentHeaderGraphicMode() !== 'moving')) return;
+  if (headerGraphicMenu.hidden || (!isDesktopHeaderGraphic() && currentHeaderGraphicMode() !== 'moving' && !headerGraphicWidget.classList.contains('message-unread'))) return;
   const tile = headerGraphicTile.getBoundingClientRect();
   const header = headerGraphicWidget.closest('.topbar').getBoundingClientRect();
   const left = Math.max(12, Math.min(tile.right - headerGraphicMenu.offsetWidth, window.innerWidth - headerGraphicMenu.offsetWidth - 12));
@@ -4582,6 +4632,48 @@ function toggleHeaderGraphicMenu() {
 // ---------------- 쪽지: 개인 업무 동기화와 독립적인 수신함 ----------------
 const messageDialog = document.getElementById('messageDialog');
 const messageBadge = document.getElementById('headerMessageBadge');
+const headerMessageGraphic = document.getElementById('headerMessageGraphic');
+let unreadGraphicSourcePromise = null;
+function loadUnreadGraphic() {
+  if (!unreadGraphicSourcePromise) {
+    unreadGraphicSourcePromise = fetch('./unread-message-f064bb26.txt')
+      .then(response => {
+        if (!response.ok) throw new Error('Unread graphic unavailable');
+        return response.text();
+      })
+      .then(base64 => {
+        const data = base64.trim();
+        if (!/^R0lGOD[lh][A-Za-z0-9+/=]+$/.test(data)) throw new Error('Invalid unread graphic');
+        const bytes = Uint8Array.from(atob(data), ch => ch.charCodeAt(0));
+        return URL.createObjectURL(new Blob([bytes], { type: 'image/gif' }));
+      })
+      .catch(error => {
+        unreadGraphicSourcePromise = null;
+        console.warn('Unread message graphic:', error);
+        return '';
+      });
+  }
+  return unreadGraphicSourcePromise;
+}
+function updateUnreadHeaderGraphic(hasUnread) {
+  const changed = headerGraphicWidget.classList.contains('message-unread') !== hasUnread;
+  headerGraphicWidget.classList.toggle('message-unread', hasUnread);
+  headerMessageGraphic.hidden = !hasUnread;
+  if (hasUnread && !headerMessageGraphic.hasAttribute('src')) {
+    void loadUnreadGraphic().then(url => {
+      if (url && headerGraphicWidget.classList.contains('message-unread') && !headerMessageGraphic.hasAttribute('src')) {
+        headerMessageGraphic.src = url;
+      }
+    });
+  } else if (!hasUnread) {
+    headerMessageGraphic.removeAttribute('src');
+  }
+  if (changed) {
+    updateMobileHeaderGraphicTravel();
+    positionHeaderGraphicMenu();
+    requestAnimationFrame(refreshHeaderGraphicViewport);
+  }
+}
 const messageForm = document.getElementById('messageForm');
 const messageTo = document.getElementById('messageTo');
 const messageBody = document.getElementById('messageBody');
@@ -4680,7 +4772,8 @@ function setMessageStatus(text = '', error = false) {
 function updateMessageBadge() {
   const n = messageUnread.filter(m => messageIsRetained(m) && !messageSession?.pendingReads?.has(m.id)).length;
   messageBadge.hidden = !n;
-  messageBadge.textContent = n ? '✉️(' + n + ')' : '';
+  messageBadge.textContent = n ? '✉️ new !' : '';
+  updateUnreadHeaderGraphic(n > 0);
   messageInboxTab.textContent = n ? '받은 쪽지 (' + n + ')' : '받은 쪽지';
   headerGraphicTile.setAttribute('aria-label', '쪽지' + (n ? ', 안 읽은 쪽지 ' + n + '개' : '') + ' · 이미지 설정: 우클릭 또는 길게 누르기');
   const disabled = !messageReady || messageSending || !navigator.onLine;
@@ -5213,11 +5306,11 @@ function clearGraphicPress() {
 function graphicClick(event) {
   if (messageDismissedOnTrack) { messageDismissedOnTrack = false; return; }
   if (Date.now() < graphicSuppressClickUntil) { event.preventDefault(); return; }
-  openMessageDialog(event.target.closest('#headerMessageBadge') ? 'inbox' : 'send');
+  openMessageDialog(headerGraphicWidget.classList.contains('message-unread') || event.target.closest('#headerMessageBadge') ? 'inbox' : 'send');
 }
 headerGraphicTile.addEventListener('click', graphicClick);
 headerGraphicWidget.addEventListener('click', event => {
-  if (event.target === headerGraphicWidget && headerGraphicUrl && currentHeaderGraphicMode() === 'moving') graphicClick(event);
+  if (event.target === headerGraphicWidget && !headerGraphicWidget.classList.contains('message-unread') && headerGraphicUrl && currentHeaderGraphicMode() === 'moving') graphicClick(event);
 });
 headerGraphicWidget.addEventListener('contextmenu', event => {
   if (event.target.closest('#headerGraphicMenu')) return;

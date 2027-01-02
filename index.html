@@ -2018,7 +2018,7 @@
   /* Unread messages temporarily override the header graphic, without changing its saved image/mode. */
   .topbar .header-graphic-widget.message-unread .header-graphic-tile {
     display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
-    gap: 6px; padding: 0; border: 0; background: transparent; animation: none !important;
+    gap: 1px; padding: 0; border: 0; background: transparent; animation: none !important;
   }
   .header-graphic-widget.message-unread:has(#headerMessageGraphic[src]) :is(#headerGraphicPreview, #headerGraphicPlaceholder),
   .header-graphic-widget.message-unread #headerMessageGraphic:not([src]) { display: none !important; }
@@ -2029,15 +2029,21 @@
     flex: 0 1 72px; width: 72px; min-width: 35px; max-width: 100%; height: 100%;
     object-fit: contain; animation: none !important; transform: none !important;
   }
+  /* Solid pastel, rounded like a hand-drawn speech bubble. The unbordered tail overlaps the body seamlessly. */
   .header-graphic-widget.message-unread .header-message-badge {
-    position: relative; inset: auto; flex: 0 1 auto; min-width: 0; max-width: 100%;
-    padding: 4px 7px; border-radius: 9px; white-space: normal; overflow-wrap: anywhere;
-    background: #fff; color: var(--accent-dark); box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    --unread-bubble-fill: var(--week-event-second, var(--accent-bg));
+    position: relative; inset: auto; flex: 0 0 auto; min-width: max-content; max-width: 100%;
+    display: inline-flex; align-items: center; justify-content: center;
+    height: 54%; min-height: 1.9rem; padding: 0 .68rem;
+    border: 0; border-radius: 47% 53% 45% 49% / 49% 45% 55% 51%;
+    white-space: nowrap; overflow-wrap: normal; line-height: 1.1;
+    background: var(--unread-bubble-fill); color: var(--accent-dark); box-shadow: none;
   }
   .header-graphic-widget.message-unread .header-message-badge::before {
-    content: ''; position: absolute; left: -5px; top: 50%; width: 7px; height: 7px;
-    background: #fff; border-left: 1px solid var(--accent-border); border-bottom: 1px solid var(--accent-border);
-    transform: translateY(-50%) rotate(45deg);
+    content: ''; position: absolute; left: -5px; bottom: 15%; width: 12px; height: 11px;
+    background: var(--unread-bubble-fill); border: 0;
+    border-radius: 85% 10% 92% 16%; transform: skewY(-22deg) rotate(5deg);
+    pointer-events: none;
   }
   .header-graphic-widget.message-unread::before { display: none !important; }
   .header-graphic-widget.message-unread .header-graphic-menu {
@@ -2057,6 +2063,10 @@
       grid-template-columns: minmax(0, 1fr) clamp(120px, 35vw, 155px);
     }
     .topbar .header-graphic-widget.message-unread { min-height: 64px; }
+    html.text-enlarged .topbar:has(.header-graphic-widget.message-unread) {
+      grid-template-columns: minmax(0, 1fr) min(55vw, max(120px, 8.4rem));
+      grid-template-areas: "date graphic" "actions actions" "search search";
+    }
     .topbar .header-graphic-widget.message-unread .header-graphic-tile {
       inset: 0 auto auto 0; width: min(calc(100% + var(--mobile-graphic-travel, 0px)), max(156px, 10rem));
       height: 100%; transform: translateX(calc(0px - var(--mobile-graphic-travel, 0px)));
